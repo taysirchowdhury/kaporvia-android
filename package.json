@@ -1,0 +1,21 @@
+{
+  "name": "kaporvia-android",
+  "version": "1.0.0",
+  "description": "Kaporvia - Digital Wardrobe and Outfit Planner",
+  "scripts": {},
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/taysirchowdhury/kaporvia-android.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "UNLICENSED",
+  "bugs": {
+    "url": "https://github.com/taysirchowdhury/kaporvia-android/issues"
+  },
+  "homepage": "https://github.com/taysirchowdhury/kaporvia-android#readme",
+  "private": true,
+  "devDependencies": {
+    "supabase": "3.5.0"
+  }
+}
