@@ -33,3 +33,25 @@ google-services.json
 
 # Android Profiling
 *.hprof
+
+# Node.js development tooling
+node_modules/
+npm-debug.log*
+
+# Environment variables and credentials
+.env
+.env.*
+secrets.properties
+keystore.properties
+
+# Supabase local configuration
+supabase/.temp/
+supabase/.branches/
+
+# Temporary files and backups
+*.bak
+*.tmp
+*.zip
+Thumbs.db
+.DS_Store
+
