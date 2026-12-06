@@ -1,17 +1,23 @@
 package com.kaporvia.android.auth
 
 import android.content.Context
+import android.net.ConnectivityManager
+import java.io.IOException
 import com.kaporvia.android.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-internal data class Account(val userId: String, val email: String, val profile: Profile)
+internal data class Account(val userId: String, val email: String, val profile: Profile,
+                            val offline: Boolean = false)
 
 /** Serializes token rotation and stores refreshed credentials before subsequent requests. */
 internal class AuthRepository(context: Context) {
     private val api = AuthApi()
+    private val connectivity = context.applicationContext.getSystemService(ConnectivityManager::class.java)
+    private fun noNetwork() = connectivity?.let { it.activeNetwork == null } == true
+    private fun now() = System.currentTimeMillis() / 1000
     private val store = SessionStore(context.applicationContext, BuildConfig.SUPABASE_URL)
     private val mutex = Mutex()
     private var session: Session? = null
@@ -24,7 +30,7 @@ internal class AuthRepository(context: Context) {
         return next
     }
     private fun refresh(current: Session): Session {
-        try { return persist(api.refresh(current)) }
+        try { return persist(api.refresh(current).withCache(current.cachedProfile)) }
         catch (e: ApiFailure) {
             if (e.code in setOf("refresh_token_not_found", "refresh_token_already_used", "session_not_found", "session_expired", "user_not_found", "invalid_grant") || e.status == 401 || e.status == 403) {
                 session = null
@@ -44,17 +50,57 @@ internal class AuthRepository(context: Context) {
     }
     private fun <T> authenticated(block: (Session) -> T): T {
         val active = current()
-        return try { block(active) }
-        catch (e: ApiFailure) { if (e.status == 401) block(refresh(active)) else throw e }
+        return try {
+            try { block(active) }
+            catch (e: ApiFailure) {
+                if (e.status != 401) throw e
+                discardCache()
+                block(refresh(active.withCache(null)))
+            }
+        } catch (e: ApiFailure) {
+            if (e.status == 401 || e.status == 403) discardCache()
+            throw e
+        } catch (e: ProfileMissing) {
+            discardCache()
+            throw e
+        }
     }
-    private fun account(): Account = authenticated { Account(it.userId, it.email, api.profile(it)) }
+    private fun verifiedAccount(active: Session, profile: Profile): Account {
+        persist(active.withCache(CachedProfile(profile, now())))
+        return Account(active.userId, active.email, profile)
+    }
+    private fun account(): Account = authenticated { verifiedAccount(it, api.profile(it)) }
+    private fun offlineAccount(active: Session): Account? {
+        val cache = active.cachedProfile ?: return null
+        if (!OfflineAccess.isFresh(cache.verifiedAt, now())) return null
+        return Account(active.userId, active.email, cache.profile, offline = true)
+    }
+    private fun discardCache() {
+        session?.takeIf { it.cachedProfile != null }?.let { persist(it.withCache(null)) }
+    }
     suspend fun restore(): Account? = io {
         if (!api.configured) throw ConfigurationFailure()
         val saved = session ?: store.load()
         if (saved == null) null else {
-            // Restore only after the server validates and rotates the stored session.
-            refresh(saved)
-            account()
+            session = saved
+            if (noNetwork()) {
+                offlineAccount(saved) ?: throw IOException("No network and no recent verified account")
+            } else {
+                try {
+                    refresh(saved)
+                    account()
+                } catch (e: ApiFailure) {
+                    // Explicit HTTP rejection is never treated as offline authorization.
+                    discardCache()
+                    throw e
+                } catch (e: ProfileMissing) {
+                    discardCache()
+                    throw e
+                } catch (e: IOException) {
+                    if (!OfflineAccess.isTransportFailure(e)) throw e
+                    session?.let { offlineAccount(it) } ?: throw e
+                }
+            }
         }
     }
     suspend fun signIn(email: String, password: String): Account = io {
@@ -64,7 +110,7 @@ internal class AuthRepository(context: Context) {
         persist(api.signUp(name, email, password)); account()
     }
     suspend fun updateProfile(name: String, revision: Int): Account = io {
-        authenticated { Account(it.userId, it.email, api.updateProfile(it, name, revision)) }
+        authenticated { verifiedAccount(it, api.updateProfile(it, name, revision)) }
     }
     suspend fun reloadProfile(): Account = io { account() }
     suspend fun hasSession(): Boolean = io { session != null }
@@ -72,12 +118,12 @@ internal class AuthRepository(context: Context) {
         // Even if the network is down, remove private local credentials. Report remote failure.
         val loaded = runCatching { session ?: store.load() }
         val active = loaded.getOrNull()
-        val revoked = if (active == null) loaded.isSuccess else runCatching {
-            val fresh = if (AuthRules.needsRefresh(active.expiresAt, System.currentTimeMillis() / 1000)) api.refresh(active) else active
-            api.signOut(fresh)
-        }.isSuccess
         session = null
         store.clear()
-        revoked
+        // Local logout takes precedence. Never recreate cached credentials after clearing them.
+        if (active == null) loaded.isSuccess else if (noNetwork()) false else runCatching {
+            val fresh = if (AuthRules.needsRefresh(active.expiresAt, now())) api.refresh(active) else active
+            api.signOut(fresh)
+        }.isSuccess
     }
 }

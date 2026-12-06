@@ -22,14 +22,28 @@ internal class SessionExpired : IllegalStateException("Session expired")
 
 // Not data classes: their default toString would print tokens.
 internal class Session(val access: String, val refresh: String, val userId: String,
-                       val email: String, val expiresAt: Long) {
+                       val email: String, val expiresAt: Long,
+                       val cachedProfile: CachedProfile? = null) {
+    fun withCache(cache: CachedProfile?) = Session(access, refresh, userId, email, expiresAt, cache)
     fun encode() = JSONObject().put("access", access).put("refresh", refresh)
-        .put("userId", userId).put("email", email).put("expiresAt", expiresAt)
+        .put("userId", userId).put("email", email).put("expiresAt", expiresAt).apply {
+            cachedProfile?.let {
+                put("cachedProfile", JSONObject().put("name", it.profile.name)
+                    .put("revision", it.profile.revision).put("verifiedAt", it.verifiedAt))
+            }
+        }
     companion object {
         fun decode(j: JSONObject): Session {
             val id = UUID.fromString(j.getString("userId")).toString()
+            val cache = j.optJSONObject("cachedProfile")?.let {
+                val revision = it.getInt("revision")
+                val name = it.getString("name")
+                val verifiedAt = it.getLong("verifiedAt")
+                require(revision > 0 && name.length <= AuthRules.MAX_NAME_LENGTH && verifiedAt > 0)
+                CachedProfile(Profile(name, revision), verifiedAt)
+            }
             return Session(j.getString("access"), j.getString("refresh"), id,
-                j.getString("email"), j.getLong("expiresAt")).also {
+                j.getString("email"), j.getLong("expiresAt"), cache).also {
                 require(it.access.isNotBlank() && it.refresh.isNotBlank())
             }
         }

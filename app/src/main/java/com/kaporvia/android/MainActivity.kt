@@ -114,6 +114,12 @@ class MainActivity : AppCompatActivity() {
         if (state.message != null) status.setText(state.message) else status.text = ""
         findViewById<View>(R.id.appearance).isEnabled = !state.busy
         setInteractive(host, !state.busy)
+        if (state.screen == Screen.HOME) {
+            val offline = state.account?.offline == true
+            host.findViewById<View>(R.id.offline_notice).isVisible = offline
+            host.findViewById<View>(R.id.reconnect_account).isVisible = offline
+            host.findViewById<View>(R.id.edit_profile).isEnabled = !state.busy && !offline
+        }
     }
     private fun setInteractive(view: View, enabled: Boolean) {
         // Only interactive controls are affected; keep scroll and readable content available.
@@ -149,6 +155,7 @@ class MainActivity : AppCompatActivity() {
             }
             Screen.HOME -> {
                 click(R.id.edit_profile) { model.navigate(Screen.PROFILE) }
+                click(R.id.reconnect_account) { model.restore() }
                 click(R.id.sign_out) { confirmSignOut() }
             }
             Screen.PROFILE -> {

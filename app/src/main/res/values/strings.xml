@@ -70,4 +70,6 @@
     <string name="name_label">Display name</string>
     <string name="profile_updated">Profile saved.</string>
     <string name="editorial_tagline">YOUR PERSONAL\nSTYLE COMPANION</string>
+    <string name="offline_notice">Offline mode</string>
+    <string name="reconnect_account">Reconnect</string>
 </resources>

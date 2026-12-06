@@ -26,7 +26,7 @@ internal class AuthViewModel(app: Application) : AndroidViewModel(app) {
         val allowed = when (current.screen) {
             Screen.WELCOME -> screen == Screen.LOGIN || screen == Screen.REGISTER
             Screen.LOGIN, Screen.REGISTER -> screen in setOf(Screen.LOGIN, Screen.REGISTER, Screen.WELCOME)
-            Screen.HOME -> screen == Screen.PROFILE
+            Screen.HOME -> screen == Screen.PROFILE && current.account?.offline == false
             Screen.PROFILE -> screen == Screen.HOME
             else -> false
         }
@@ -73,7 +73,7 @@ internal class AuthViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun saveProfile(name: String) {
         val old = mutable.value.account ?: return
-        if (mutable.value.busy || mutable.value.screen != Screen.PROFILE) return
+        if (mutable.value.busy || mutable.value.screen != Screen.PROFILE || old.offline) return
         if (!AuthRules.validName(name)) return error(R.string.invalid_name)
         begin {
             try { home(repository.updateProfile(name.trim(), old.profile.revision), R.string.profile_saved) }
