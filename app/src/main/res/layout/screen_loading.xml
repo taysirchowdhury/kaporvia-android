@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto" android:layout_width="match_parent" android:layout_height="match_parent" android:fillViewport="true" android:clipToPadding="false">
+    <LinearLayout android:id="@+id/page_content" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingStart="26dp" android:paddingEnd="26dp" android:paddingTop="16dp" android:paddingBottom="24dp">
+<ImageView android:id="@+id/editorial_art" android:layout_width="match_parent" android:layout_height="148dp" android:layout_marginTop="40dp" android:scaleType="centerCrop" android:src="@drawable/editorial_fabric" android:background="@drawable/soft_panel" android:clipToOutline="true" android:importantForAccessibility="no"/>
+<TextView android:id="@+id/loading_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/app_name" android:textAppearance="@style/Kaporvia.Display" android:fontFamily="serif" android:textStyle="italic" android:gravity="center" android:layout_marginTop="18dp"/>
+<TextView android:id="@+id/loading_body" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/loading" android:textAppearance="@style/Kaporvia.Body" android:gravity="center" android:layout_marginTop="12dp"/>
+    </LinearLayout>
+</androidx.core.widget.NestedScrollView>

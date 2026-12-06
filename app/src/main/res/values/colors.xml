@@ -1,5 +1,17 @@
-<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="black">#FF000000</color>
-    <color name="white">#FFFFFFFF</color>
+    <color name="canvas">#F3E9DE</color>
+    <color name="surface">#FFF9F1</color>
+    <color name="ink">#29261E</color>
+    <color name="muted">#62594E</color>
+    <color name="line">#B7AA98</color>
+    <color name="accent">#4C4B25</color>
+    <color name="on_accent">#FFFFFF</color>
+    <color name="soft">#E8DACE</color>
+    <color name="error">#963E35</color>
+    <color name="hero_background">#292C1C</color>
+    <color name="hero_ink">#FFF8EB</color>
+    <color name="hero_muted">#EEE5D4</color>
+    <color name="hero_button">#F3E7D7</color>
+    <color name="hero_button_ink">#30311E</color>
+    <color name="field_surface">#FBF3EA</color>
 </resources>
