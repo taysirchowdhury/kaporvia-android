@@ -1,0 +1,7 @@
+# Wardrobe local persistence — phase 1
+
+The Room schema models the first two cloud tables, `clothing_categories` and `clothing_items`, including owner identity, category relationship, soft-delete tombstones and nullable server revision/timestamps for unsynchronized data. No sample data is inserted by the application. The tests use isolated databases and temporary synthetic test records.
+
+Room is not yet wired to the authenticated UI. Do not claim offline authentication, cloud sync, clothing CRUD screens, image upload or WorkManager support from this change. The next repository layer must validate input against the PostgreSQL constraints, derive ownership from the authenticated account, atomically persist local changes with outbox entries, handle revisions and network failures, close account-scoped databases on logout, and exclude private database files from backup before storing real user data. A separate offline session design is needed because current session restoration requires server validation. Local queries and composite foreign keys are defense in depth, not a substitute for Supabase RLS or OS sandboxing.
+
+Run `:app:assembleDebug :app:testDebugUnitTest :app:lintDebug` and, with exactly one test emulator running, `:app:connectedDebugAndroidTest`. Review the generated Room schema under `app/schemas` and commit it with the persistence code. Do not use destructive migration fallback. The version pins are deliberate starting points, not a claim that they are the newest versions or verified on this exact Gradle configuration.
