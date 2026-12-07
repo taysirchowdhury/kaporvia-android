@@ -42,8 +42,14 @@ internal class WardrobeRepository internal constructor(
         mark("category", category.id)
         category
     }
-    suspend fun updateCategory(id: String, name: String, slot: String): ClothingCategoryEntity = database.withTransaction {
+    private fun checkExpectedCategory(old: ClothingCategoryEntity, expected: ClothingCategoryEntity?) {
+        if (expected != null && old.copy(serverRevision = expected.serverRevision,
+                serverCreatedAt = expected.serverCreatedAt, serverUpdatedAt = expected.serverUpdatedAt) != expected)
+            throw WardrobeFailure(WardrobeIssue.STALE_CATEGORY)
+    }
+    suspend fun updateCategory(id: String, name: String, slot: String, expected: ClothingCategoryEntity? = null): ClothingCategoryEntity = database.withTransaction {
         val old = category(id)
+        checkExpectedCategory(old, expected)
         val clean = WardrobeRules.name(name, 60)
         uniqueCategory(clean, old.id)
         val next = old.copy(name = clean, slotKind = WardrobeRules.slot(slot))
@@ -53,8 +59,9 @@ internal class WardrobeRepository internal constructor(
         }
         next
     }
-    suspend fun deleteCategory(id: String): Unit = database.withTransaction {
+    suspend fun deleteCategory(id: String, expected: ClothingCategoryEntity? = null): Unit = database.withTransaction {
         val old = category(id)
+        checkExpectedCategory(old, expected)
         if (dao.activeItemCount(owner, old.id) != 0) throw WardrobeFailure(WardrobeIssue.CATEGORY_IN_USE)
         check(dao.updateCategory(old.copy(deletedAt = Instant.now().toString())) == 1)
         mark("category", old.id)

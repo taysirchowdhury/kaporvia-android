@@ -7,13 +7,27 @@
     </LinearLayout>
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
         <TextView android:id="@+id/wardrobe_count" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:textAppearance="@style/Kaporvia.Body"/>
-        <com.google.android.material.button.MaterialButton android:id="@+id/new_category" style="@style/Widget.Kaporvia.Link" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/wardrobe_new_category"/>
+        <com.google.android.material.button.MaterialButton android:id="@+id/new_category" style="@style/Widget.Kaporvia.Link" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/wardrobe_manage_categories"/>
     </LinearLayout>
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
         <TextView android:id="@+id/offline_notice" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/offline_notice" android:textAppearance="@style/Kaporvia.Body" android:background="@drawable/surface_panel" android:paddingHorizontal="12dp" android:paddingVertical="6dp" android:visibility="gone" android:accessibilityLiveRegion="polite"/>
         <com.google.android.material.button.MaterialButton android:id="@+id/reconnect_account" style="@style/Widget.Kaporvia.Link" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/reconnect_account" android:visibility="gone"/>
     </LinearLayout>
     <TextView android:id="@+id/wardrobe_sync_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:textAppearance="@style/Kaporvia.Body" android:accessibilityLiveRegion="polite" android:paddingBottom="8dp"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+        <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Kaporvia.Field" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:hint="@string/wardrobe_search_hint" app:endIconMode="clear_text">
+            <com.google.android.material.textfield.TextInputEditText android:id="@+id/wardrobe_search" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="text" android:maxLines="1" android:maxLength="160" android:imeOptions="actionDone"/>
+        </com.google.android.material.textfield.TextInputLayout>
+        <com.google.android.material.button.MaterialButton android:id="@+id/wardrobe_filters" style="@style/Widget.Kaporvia.Link" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/wardrobe_filters"/>
+    </LinearLayout>
+    <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:scrollbars="none" android:fillViewport="false">
+        <LinearLayout android:id="@+id/wardrobe_category_chips" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal"/>
+    </HorizontalScrollView>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+        <TextView android:id="@+id/wardrobe_filter_summary" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:textAppearance="@style/Kaporvia.Body" android:visibility="gone"/>
+        <com.google.android.material.button.MaterialButton android:id="@+id/clear_wardrobe_filters" style="@style/Widget.Kaporvia.Link" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/wardrobe_clear_filters" android:visibility="gone"/>
+    </LinearLayout>
+    <TextView android:id="@+id/wardrobe_no_results" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="center" android:padding="24dp" android:text="@string/wardrobe_no_results" android:textAppearance="@style/Kaporvia.Body" android:visibility="gone"/>
     <ProgressBar android:id="@+id/wardrobe_progress" android:layout_width="32dp" android:layout_height="32dp" android:layout_gravity="center_horizontal" android:indeterminateTint="@color/accent" android:layout_marginVertical="12dp"/>
     <ScrollView android:id="@+id/wardrobe_empty" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:visibility="gone" android:fillViewport="false"><LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center" android:padding="24dp" android:layout_marginTop="18dp" android:background="@drawable/surface_panel">
         <ImageView android:layout_width="84dp" android:layout_height="84dp" android:src="@drawable/ic_wardrobe" android:padding="16dp" android:background="@drawable/soft_panel" app:tint="@color/accent" android:importantForAccessibility="no"/>

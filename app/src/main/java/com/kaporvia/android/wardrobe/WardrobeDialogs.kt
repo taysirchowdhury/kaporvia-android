@@ -22,6 +22,9 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.textfield.TextInputEditText
 import com.kaporvia.android.R
 import com.kaporvia.android.data.ClothingDraft
+import com.kaporvia.android.data.WardrobeFilter
+import com.kaporvia.android.data.WardrobeSearch
+import com.kaporvia.android.data.WardrobeSort
 import com.kaporvia.android.data.local.ClothingItemEntity
 import com.kaporvia.android.data.local.ClothingCategoryEntity
 
@@ -63,22 +66,68 @@ internal class WardrobeDialogs(private val activity: AppCompatActivity, private 
     private val slots = listOf("top" to R.string.wardrobe_slot_top, "bottom" to R.string.wardrobe_slot_bottom,
         "footwear" to R.string.wardrobe_slot_footwear, "outerwear" to R.string.wardrobe_slot_outerwear,
         "accessory" to R.string.wardrobe_slot_accessory, "other" to R.string.wardrobe_slot_other)
-    fun category(owner: String, firstItem: Boolean = false) {
+    fun manageCategories(owner: String, categories: List<ClothingCategoryEntity>) {
+        val names = categories.map { it.name }.toTypedArray()
+        val dialog = builder().setTitle(R.string.wardrobe_manage_categories)
+            .setItems(names) { _, index -> category(owner, existing = categories[index]) }
+            .setPositiveButton(R.string.wardrobe_new_category) { _, _ -> category(owner) }
+            .setNegativeButton(R.string.cancel, null).create()
+        show(dialog)
+    }
+    fun filters(owner: String, items: List<ClothingItemEntity>, filter: WardrobeFilter) {
+        val view = activity.layoutInflater.inflate(R.layout.dialog_wardrobe_filters, null)
+        val colors = WardrobeSearch.options(items.map { it.primaryColor } + filter.color)
+        val occasions = WardrobeSearch.options(items.map { it.occasion } + filter.occasion)
+        val color = spinner(view, R.id.filter_color, listOf(activity.getString(R.string.wardrobe_all_colors)) + colors,
+            colors.indexOfFirst { WardrobeSearch.key(it) == WardrobeSearch.key(filter.color) } + 1)
+        val occasion = spinner(view, R.id.filter_occasion, listOf(activity.getString(R.string.wardrobe_all_occasions)) + occasions,
+            occasions.indexOfFirst { WardrobeSearch.key(it) == WardrobeSearch.key(filter.occasion) } + 1)
+        val sorts = WardrobeSort.entries
+        val sort = spinner(view, R.id.filter_sort, listOf(R.string.wardrobe_sort_az, R.string.wardrobe_sort_za, R.string.wardrobe_sort_category).map { activity.getString(it) }, sorts.indexOf(filter.sort))
+        val dialog = builder().setTitle(R.string.wardrobe_filters).setView(view)
+            .setNegativeButton(R.string.cancel, null).setPositiveButton(R.string.wardrobe_apply_filters) { _, _ ->
+                model.filter(owner) { it.copy(color = colors.getOrNull(color.selectedItemPosition - 1),
+                    occasion = occasions.getOrNull(occasion.selectedItemPosition - 1), sort = sorts.getOrElse(sort.selectedItemPosition) { WardrobeSort.NAME_ASC }) }
+            }.create()
+        show(dialog)
+    }
+    fun category(owner: String, firstItem: Boolean = false, existing: ClothingCategoryEntity? = null) {
         val view = activity.layoutInflater.inflate(R.layout.dialog_category, null)
-        val slot = spinner(view, R.id.category_slot, slots.map { activity.getString(it.second) })
-        val builder = builder().setTitle(R.string.wardrobe_new_category).setView(view)
+        field(view, R.id.category_name).setText(existing?.name.orEmpty())
+        val slot = spinner(view, R.id.category_slot, slots.map { activity.getString(it.second) }, slots.indexOfFirst { it.first == existing?.slotKind })
+        val builder = builder().setTitle(if (existing == null) R.string.wardrobe_new_category else R.string.wardrobe_edit_category).setView(view)
             .setNegativeButton(R.string.cancel, null).setPositiveButton(R.string.wardrobe_save, null)
         if (firstItem) builder.setMessage(R.string.wardrobe_category_first)
+        if (existing != null) builder.setNeutralButton(R.string.wardrobe_delete, null)
         val dialog = builder.create()
         show(dialog)
         dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
             val index = slot.selectedItemPosition
             if (index !in slots.indices) return@setOnClickListener
             busy(dialog,true)
-            model.category(owner, value(view,R.id.category_name), slots[index].first) { failure ->
+            val result: (Int?) -> Unit = { failure ->
                 if (current === dialog) {
                     busy(dialog,false)
                     if (failure == null) dialog.dismiss() else error(view,failure)
+                }
+            }
+            if (existing == null) model.category(owner, value(view,R.id.category_name), slots[index].first, result)
+            else model.updateCategory(owner, existing, value(view,R.id.category_name), slots[index].first, result)
+        }
+        if (existing != null) dialog.getButton(DialogInterface.BUTTON_NEUTRAL).setOnClickListener {
+            val confirmation = builder().setTitle(R.string.wardrobe_delete_category)
+                .setMessage(R.string.wardrobe_delete_category_confirm).setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.wardrobe_delete, null).create()
+            show(confirmation)
+            confirmation.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+                busy(confirmation, true)
+                model.deleteCategory(owner, existing) { failure ->
+                    if (current === confirmation) {
+                        busy(confirmation, false)
+                        if (failure == null) confirmation.dismiss()
+                        else if (failure == R.string.wardrobe_access_required) { dismiss(); accessRequired() }
+                        else confirmation.setMessage(activity.getString(failure))
+                    }
                 }
             }
         }

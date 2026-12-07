@@ -6,6 +6,12 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.widget.TextView
+import android.widget.LinearLayout
+import android.content.res.ColorStateList
+import androidx.core.widget.doAfterTextChanged
+import com.google.android.material.chip.Chip
+import com.kaporvia.android.data.WardrobeFilter
+import com.kaporvia.android.data.WardrobeSearch
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -36,6 +42,7 @@ class MainActivity : AppCompatActivity() {
     private val model: AuthViewModel by viewModels()
     private val wardrobe: WardrobeViewModel by viewModels()
     private var wardrobeAdapter: WardrobeAdapter? = null
+    private var chipKey: List<Any?> = emptyList()
     private val photos by lazy { com.kaporvia.android.data.photo.PhotoFiles(this) }
     private lateinit var wardrobeDialogs: WardrobeDialogs
     private var addOnHome = false
@@ -116,6 +123,7 @@ class MainActivity : AppCompatActivity() {
         if (rendered != state.screen) {
             wardrobeDialogs.dismiss()
             wardrobeAdapter = null
+            chipKey = emptyList()
             hideKeyboard()
             val layout = when (state.screen) {
                 Screen.LOADING -> R.layout.screen_loading
@@ -175,12 +183,49 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.nav_wardrobe).isEnabled = !auth.busy && !data.busy
         findViewById<View>(R.id.nav_account).isEnabled = !auth.busy && !data.busy
         if (rendered != Screen.HOME || auth.screen != Screen.HOME) return
-        val items = if (matching) data.items else emptyList()
+        val allItems = if (matching) data.items else emptyList()
+        val filter = if (matching) data.filter else WardrobeFilter()
+        val categories = if (matching) data.categories else emptyList()
+        val items = WardrobeSearch.select(allItems, categories, filter)
+        val search = input(R.id.wardrobe_search)
+        if (search.text.toString() != filter.query) { search.setText(filter.query); search.setSelection(filter.query.length) }
+        search.isEnabled = enabled
+        host.findViewById<View>(R.id.wardrobe_filters).isEnabled = enabled
+        host.findViewById<View>(R.id.clear_wardrobe_filters).isEnabled = enabled
+        host.findViewById<View>(R.id.clear_wardrobe_filters).isVisible = filter != WardrobeFilter()
+        val nextKey = listOf(data.owner, categories.map { it.id to it.name }, filter.categoryId, enabled)
+        val chips = host.findViewById<LinearLayout>(R.id.wardrobe_category_chips)
+        if (chipKey != nextKey) {
+            chipKey = nextKey
+            chips.removeAllViews()
+            val choices = listOf<Pair<String?, String>>(null to getString(R.string.wardrobe_all)) + categories.map { it.id to it.name }
+            for ((id, title) in choices) {
+                val selected = filter.categoryId == id
+                val chip = Chip(this).apply {
+                    text = title
+                    isCheckable = false
+                    isSelected = selected
+                    isEnabled = enabled
+                    chipBackgroundColor = ColorStateList.valueOf(ContextCompat.getColor(this@MainActivity, if (selected) R.color.accent else R.color.surface))
+                    setTextColor(ContextCompat.getColor(this@MainActivity, if (selected) R.color.on_accent else R.color.ink))
+                    chipStrokeColor = ColorStateList.valueOf(ContextCompat.getColor(this@MainActivity, R.color.line))
+                    chipStrokeWidth = resources.displayMetrics.density
+                    setOnClickListener { data.owner?.let { owner -> wardrobe.filter(owner) { it.copy(categoryId = id) } } }
+                }
+                chips.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = (6 * resources.displayMetrics.density).toInt() })
+            }
+        }
         val loading = !matching || data.loading
         text(R.id.wardrobe_count).text = if (loading) getString(R.string.wardrobe_loading)
-            else resources.getQuantityString(R.plurals.wardrobe_pieces, items.size, items.size)
+            else if (filter.active) getString(R.string.wardrobe_filtered_count, items.size, allItems.size)
+            else resources.getQuantityString(R.plurals.wardrobe_pieces, allItems.size, allItems.size)
         host.findViewById<View>(R.id.wardrobe_progress).isVisible = loading
-        host.findViewById<View>(R.id.wardrobe_empty).isVisible = !loading && items.isEmpty() && data.error == null
+        host.findViewById<View>(R.id.wardrobe_empty).isVisible = !loading && allItems.isEmpty() && !filter.active && data.error == null
+        host.findViewById<View>(R.id.wardrobe_no_results).isVisible = !loading && items.isEmpty() && filter.active && data.error == null
+        text(R.id.wardrobe_filter_summary).apply {
+            isVisible = filter.color != null || filter.occasion != null
+            text = listOfNotNull(filter.color, filter.occasion).joinToString(" · ")
+        }
         host.findViewById<View>(R.id.wardrobe_grid).isVisible = !loading && items.isNotEmpty()
         host.findViewById<View>(R.id.new_category).isEnabled = enabled
         host.findViewById<View>(R.id.wardrobe_empty_add).isEnabled = enabled
@@ -238,11 +283,21 @@ class MainActivity : AppCompatActivity() {
                     layoutManager = GridLayoutManager(this@MainActivity, 2)
                     adapter = wardrobeAdapter
                 }
+                input(R.id.wardrobe_search).doAfterTextChanged { editable ->
+                    val data = wardrobe.state.value
+                    val value = editable?.toString().orEmpty()
+                    if (value != data.filter.query) data.owner?.let { owner -> wardrobe.filter(owner) { it.copy(query = value) } }
+                }
+                click(R.id.wardrobe_filters) {
+                    val data = wardrobe.state.value
+                    data.owner?.let { owner -> wardrobeDialogs.filters(owner, data.items, data.filter) }
+                }
+                click(R.id.clear_wardrobe_filters) { wardrobe.state.value.owner?.let { owner -> wardrobe.filter(owner) { WardrobeFilter() } } }
                 click(R.id.wardrobe_empty_add) { openClothing(null) }
                 click(R.id.new_category) {
                     val owner = model.state.value.account?.userId
                     if (owner != null && wardrobe.state.value.owner == owner && !wardrobe.state.value.busy)
-                        wardrobeDialogs.category(owner)
+                        wardrobeDialogs.manageCategories(owner, wardrobe.state.value.categories)
                 }
                 click(R.id.sync_now) { model.state.value.account?.userId?.let { wardrobe.sync(it) } }
                 click(R.id.reconnect_account) { model.restore() }

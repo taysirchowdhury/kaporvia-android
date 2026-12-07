@@ -141,4 +141,23 @@
     <string-array name="wardrobe_palette_hex">
         <item></item><item>"#171717"</item><item>"#FFFFFF"</item><item>"#808080"</item><item>"#D6C5AF"</item><item>"#795548"</item><item>"#17284A"</item><item>"#2867B2"</item><item>"#687957"</item><item>"#28734A"</item><item>"#A83336"</item><item>"#D990A5"</item><item>"#79569C"</item><item>"#E2BC45"</item><item>"#D97736"</item>
     </string-array>
+    <string name="wardrobe_manage_categories">Categories</string>
+    <string name="wardrobe_edit_category">Edit category</string>
+    <string name="wardrobe_delete_category">Delete category</string>
+    <string name="wardrobe_delete_category_confirm">Remove this category? Move its clothing to another category first.</string>
+    <string name="wardrobe_category_in_use">Move clothing to another category first.</string>
+    <string name="wardrobe_stale_category">This category changed. Reopen it before saving.</string>
+    <string name="wardrobe_search_hint">Search your wardrobe</string>
+    <string name="wardrobe_filters">Filters</string>
+    <string name="wardrobe_all">All</string>
+    <string name="wardrobe_all_colors">All colors</string>
+    <string name="wardrobe_all_occasions">All occasions</string>
+    <string name="wardrobe_sort">Sort by</string>
+    <string name="wardrobe_sort_az">Name A–Z</string>
+    <string name="wardrobe_sort_za">Name Z–A</string>
+    <string name="wardrobe_sort_category">Category</string>
+    <string name="wardrobe_apply_filters">Apply</string>
+    <string name="wardrobe_clear_filters">Clear filters</string>
+    <string name="wardrobe_filtered_count">%1$d of %2$d pieces</string>
+    <string name="wardrobe_no_results">No matching pieces. Try a different search or clear filters.</string>
 </resources>

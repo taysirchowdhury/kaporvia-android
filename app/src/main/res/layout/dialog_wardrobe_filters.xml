@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="22dp">
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/wardrobe_color" android:textAppearance="@style/Kaporvia.Body" android:labelFor="@+id/filter_color"/>
+        <Spinner android:id="@id/filter_color" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:spinnerMode="dropdown" android:backgroundTint="@color/accent"/>
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/wardrobe_occasion" android:textAppearance="@style/Kaporvia.Body" android:labelFor="@+id/filter_occasion"/>
+        <Spinner android:id="@id/filter_occasion" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:spinnerMode="dropdown" android:backgroundTint="@color/accent"/>
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/wardrobe_sort" android:textAppearance="@style/Kaporvia.Body" android:labelFor="@+id/filter_sort"/>
+        <Spinner android:id="@id/filter_sort" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:spinnerMode="dropdown" android:backgroundTint="@color/accent"/>
+    </LinearLayout>
+</ScrollView>

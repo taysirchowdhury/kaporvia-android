@@ -22,7 +22,8 @@ internal data class WardrobeState(
     val pending: Int = 0,
     val work: List<WorkInfo> = emptyList(),
     val busy: Boolean = false,
-    val error: Int? = null
+    val error: Int? = null,
+    val filter: WardrobeFilter = WardrobeFilter()
 )
 
 internal class WardrobeViewModel(app: Application) : AndroidViewModel(app) {
@@ -52,7 +53,7 @@ internal class WardrobeViewModel(app: Application) : AndroidViewModel(app) {
                     combine(repository.items, repository.categories, repository.pendingCount, workInfo) { items, categories, pending, work ->
                         WardrobeState(owner, false, items, categories, pending, work)
                     }.collect { next ->
-                        mutable.update { old -> if (old.owner == owner) next.copy(busy = old.busy, error = old.error) else old }
+                        mutable.update { old -> if (old.owner == owner) next.copy(busy = old.busy, error = old.error, filter = old.filter) else old }
                     }
                 } finally { repository.close() }
                 }
@@ -63,6 +64,9 @@ internal class WardrobeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun filter(owner: String, change: (WardrobeFilter) -> WardrobeFilter) {
+        mutable.update { if (it.owner == owner) it.copy(filter = change(it.filter)) else it }
+    }
     fun clearError() { mutable.update { it.copy(error = null) } }
     fun sync(owner: String) {
         if (mutable.value.owner == owner) WardrobeWork.enqueue(getApplication(), owner)
@@ -75,6 +79,8 @@ internal class WardrobeViewModel(app: Application) : AndroidViewModel(app) {
             WardrobeIssue.CATEGORY_MISSING -> R.string.wardrobe_category_missing
             WardrobeIssue.ITEM_MISSING -> R.string.wardrobe_item_missing
             WardrobeIssue.STALE_ITEM -> R.string.wardrobe_stale_item
+            WardrobeIssue.STALE_CATEGORY -> R.string.wardrobe_stale_category
+            WardrobeIssue.CATEGORY_IN_USE -> R.string.wardrobe_category_in_use
             else -> R.string.wardrobe_invalid_field
         }
         else -> R.string.generic_error
@@ -103,5 +109,11 @@ internal class WardrobeViewModel(app: Application) : AndroidViewModel(app) {
         if (item == null) repo.createItem(draft,change) else repo.updateItem(item.id, draft, item,change)
     }, result)
     fun category(owner: String, name: String, slot: String, result: (Int?) -> Unit) = mutate(owner, { repo -> repo.createCategory(name, slot) }, result)
+    fun updateCategory(owner: String, category: ClothingCategoryEntity, name: String, slot: String, result: (Int?) -> Unit) = mutate(owner, { repo ->
+        repo.updateCategory(category.id, name, slot, category)
+    }, result)
+    fun deleteCategory(owner: String, category: ClothingCategoryEntity, result: (Int?) -> Unit) = mutate(owner, { repo ->
+        repo.deleteCategory(category.id, category)
+    }, result)
     fun delete(owner: String, item: ClothingItemEntity, result: (Int?) -> Unit) = mutate(owner, { repo -> repo.deleteItem(item.id, item) }, result)
 }
