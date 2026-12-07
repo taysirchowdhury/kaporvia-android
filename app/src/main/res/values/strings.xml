@@ -243,4 +243,22 @@
     <string name="recommend_change_filters">Change filters</string>
     <string name="recommend_changed">Your wardrobe changed. Generate suggestions again.</string>
     <string name="recommend_draft_title">Suggested outfit</string>
+    <string name="library_title">Saved outfits</string>
+    <string name="library_close">Close</string>
+    <string name="library_search">Search outfits or clothing</string>
+    <string name="library_sort">Sort by</string>
+    <string name="library_name_asc">Name (A–Z)</string>
+    <string name="library_name_desc">Name (Z–A)</string>
+    <string name="library_most">Most pieces</string>
+    <string name="library_fewest">Fewest pieces</string>
+    <string name="library_count">%1$d of %2$d outfits</string>
+    <string name="library_empty">No saved outfits yet. Create a look in Outfit Studio and save it here.</string>
+    <string name="library_no_matches">No outfits match your search.</string>
+    <string name="library_card_a11y">%1$s, %2$s. Open outfit actions.</string>
+    <string name="library_edit">Open in Studio</string>
+    <string name="library_duplicate">Duplicate as new outfit</string>
+    <string name="library_back">Back to library</string>
+    <string name="library_copy_suffix">(copy)</string>
+    <string name="library_delete_body">Remove this saved outfit? Your clothing will stay in your wardrobe. If this outfit is open in Studio, its draft will be cleared.</string>
+    <string name="library_no_pieces">This outfit has no available clothing to duplicate.</string>
 </resources>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:paddingHorizontal="16dp" android:paddingVertical="8dp">
+    <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Kaporvia.Field" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/library_search">
+        <com.google.android.material.textfield.TextInputEditText android:id="@+id/library_search" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="text" android:maxLines="1" android:imeOptions="actionDone" android:maxLength="160"/>
+    </com.google.android.material.textfield.TextInputLayout>
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/library_sort" android:textAppearance="@style/Kaporvia.Body" android:labelFor="@+id/library_sort"/>
+    <Spinner android:id="@id/library_sort" android:layout_width="match_parent" android:layout_height="48dp"/>
+    <TextView android:id="@+id/library_count" android:layout_width="match_parent" android:layout_height="wrap_content" android:textAppearance="@style/Kaporvia.Body" android:accessibilityLiveRegion="polite"/>
+    <TextView android:id="@+id/library_empty" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:padding="24dp" android:textAppearance="@style/Kaporvia.Body" android:visibility="gone"/>
+    <androidx.recyclerview.widget.RecyclerView android:id="@+id/library_list" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:clipToPadding="false" android:paddingBottom="8dp"/>
+</LinearLayout>

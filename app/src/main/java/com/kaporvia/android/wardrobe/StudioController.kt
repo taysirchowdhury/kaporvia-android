@@ -35,6 +35,7 @@ internal class StudioController(private val activity: AppCompatActivity,private 
     private var photos: Map<String,Bitmap> = emptyMap()
     private var photoJob: Job?=null
     private var dialog: AlertDialog?=null
+    private var library: OutfitLibrary?=null
     private var updatingTitle=false
     private fun view(id:Int)=root.findViewById<View>(id)
     private fun text(id:Int)=root.findViewById<TextView>(id)
@@ -118,6 +119,7 @@ internal class StudioController(private val activity: AppCompatActivity,private 
         click(R.id.studio_redo) { edit(StudioEdits::redo) }
         click(R.id.studio_new) { confirmReset { owner?.let { model.openStudio(it,null) }; error.isVisible=false } }
         click(R.id.studio_open) { chooseSaved() }
+        click(R.id.studio_library) { openLibrary() }
         click(R.id.studio_recommend) { chooseRecommendation() }
         click(R.id.studio_remove) { removePiece() }
         click(R.id.studio_save) { owner?.let { id ->
@@ -215,6 +217,45 @@ internal class StudioController(private val activity: AppCompatActivity,private 
         }.setNeutralButton(R.string.recommend_change_filters) { _,_ -> if(owner==id && enabled) chooseRecommendation() }
             .setNegativeButton(R.string.cancel,null))
     }
+    private fun currentCard(id:String,record:String): SavedOutfitCard? {
+        val data=model.state.value
+        if(!enabled || owner!=id || data.owner!=id || data.busy || data.loading) return null
+        return OutfitLibraryRules.cards(id,data.outfits,data.outfitItems,data.items).firstOrNull { it.snapshot.outfit.id==record }
+    }
+    private fun openLibrary() {
+        val id=owner ?: return
+        if(!enabled || model.state.value.owner!=id) return
+        val form=activity.layoutInflater.inflate(R.layout.dialog_saved_outfits,null)
+        val next=OutfitLibrary(activity,form,id,scope) { record -> libraryActions(id,record) }
+        show(MaterialAlertDialogBuilder(activity).setTitle(R.string.library_title).setView(form).setPositiveButton(R.string.library_close,null))
+        library=next
+        dialog?.setOnDismissListener { next.close(); if(library===next) library=null }
+        dialog?.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT)
+        next.render(model.state.value)
+    }
+    private fun libraryActions(id:String,record:String) {
+        val card=currentCard(id,record) ?: return
+        show(MaterialAlertDialogBuilder(activity).setTitle(card.draft.title)
+            .setItems(intArrayOf(R.string.library_edit,R.string.library_duplicate,R.string.studio_delete).map { activity.getString(it) }.toTypedArray()) { _,which ->
+                if(which==2) {
+                    show(MaterialAlertDialogBuilder(activity).setTitle(R.string.studio_delete)
+                        .setMessage(R.string.library_delete_body).setNegativeButton(R.string.cancel,null)
+                        .setPositiveButton(R.string.wardrobe_delete) { _,_ ->
+                            if(currentCard(id,record)!=null) model.deleteSavedOutfit(id,card.snapshot) { result(it,R.string.studio_deleted) }
+                        })
+                } else confirmReset {
+                    val fresh=currentCard(id,record)
+                    if(fresh==null) message(R.string.studio_missing)
+                    else if(fresh.draft.placements.size>OutfitRules.MAX_PIECES) message(R.string.studio_limit)
+                    else if(which==0) { model.openStudio(id,fresh.snapshot); error.isVisible=false }
+                    else if(fresh.draft.placements.isEmpty()) message(R.string.library_no_pieces)
+                    else {
+                        val duplicate=OutfitLibraryRules.duplicate(fresh,activity.getString(R.string.library_copy_suffix))
+                        model.editStudio(id) { StudioState(draft=duplicate) }; error.isVisible=false
+                    }
+                }
+            }.setNegativeButton(R.string.library_back) { _,_ -> if(owner==id && enabled) openLibrary() })
+    }
     private fun chooseSaved() {
         val choices=snapshots
         if(choices.isEmpty()) { message(R.string.studio_no_saved); return }
@@ -242,7 +283,7 @@ internal class StudioController(private val activity: AppCompatActivity,private 
         text(R.id.studio_count).text=activity.resources.getQuantityString(R.plurals.wardrobe_pieces,s.draft.placements.size,s.draft.placements.size)
         val archived=s.draft.placements.any { it.itemId !in garments }
         view(R.id.studio_archived_notice).isVisible=archived
-        for(id in listOf(R.id.studio_add,R.id.studio_new,R.id.studio_open,R.id.studio_recommend,R.id.studio_tools,R.id.studio_save,R.id.studio_delete)) view(id).isEnabled=enabled
+        for(id in listOf(R.id.studio_add,R.id.studio_new,R.id.studio_open,R.id.studio_library,R.id.studio_recommend,R.id.studio_tools,R.id.studio_save,R.id.studio_delete)) view(id).isEnabled=enabled
         view(R.id.studio_layers).isEnabled=enabled && s.draft.placements.isNotEmpty()
         view(R.id.studio_delete).isVisible=s.expected!=null
         view(R.id.studio_undo).isEnabled=enabled && s.history.undo.isNotEmpty()
@@ -260,6 +301,7 @@ internal class StudioController(private val activity: AppCompatActivity,private 
             }
         }
         canvas.display(s.draft,garments,photos,s.selected)
+        if(!enabled && library!=null) dialog?.dismiss() else library?.render(data)
     }
     fun close() { canvas.cancelInteraction(); enabled=false; owner=null; dialog?.dismiss(); dialog=null; photoJob?.cancel(); photoKey=emptyList(); photos=emptyMap(); canvas.display(OutfitDraft(),emptyMap(),emptyMap(),null) }
 }

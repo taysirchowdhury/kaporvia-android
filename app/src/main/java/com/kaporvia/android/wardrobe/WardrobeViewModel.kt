@@ -160,5 +160,12 @@ internal class WardrobeViewModel(app: Application) : AndroidViewModel(app) {
             result(failure)
         }
     }
+    // Deleting from the library must not discard an unrelated in-progress composition.
+    fun deleteSavedOutfit(owner: String,expected: OutfitSnapshot,result: (Int?) -> Unit) {
+        mutate(owner,{ repo -> repo.deleteOutfit(expected) }) { failure ->
+            if(failure==null && mutable.value.studio.expected?.outfit?.id==expected.outfit.id) openStudio(owner,null)
+            result(failure)
+        }
+    }
     fun delete(owner: String, item: ClothingItemEntity, result: (Int?) -> Unit) = mutate(owner, { repo -> repo.deleteItem(item.id, item) }, result)
 }

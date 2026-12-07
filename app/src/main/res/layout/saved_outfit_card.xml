@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_margin="5dp" android:orientation="vertical" android:background="@drawable/surface_panel" android:padding="8dp" android:focusable="true" android:clickable="true" android:foreground="?attr/selectableItemBackground">
+    <com.kaporvia.android.wardrobe.OutfitCanvas android:id="@+id/library_preview" android:layout_width="match_parent" android:layout_height="wrap_content" android:importantForAccessibility="no" android:enabled="false"/>
+    <TextView android:id="@+id/library_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:fontFamily="serif" android:textSize="20sp" android:textColor="@color/ink" android:maxLines="2" android:ellipsize="end"/>
+    <TextView android:id="@+id/library_detail" android:layout_width="match_parent" android:layout_height="wrap_content" android:textAppearance="@style/Kaporvia.Body"/>
+</LinearLayout>
