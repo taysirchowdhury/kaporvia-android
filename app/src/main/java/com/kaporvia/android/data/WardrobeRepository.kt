@@ -17,6 +17,8 @@ internal class WardrobeRepository internal constructor(
     private val dao = database.wardrobeDao()
     val categories = dao.observeCategories(owner)
     val items = dao.observeItems(owner)
+    val collections = dao.observeCollections(owner)
+    val memberships = dao.observeMemberships(owner)
     val pendingCount = dao.observePendingCount(owner)
 
     private fun newId() = UUID.randomUUID().toString()
@@ -106,6 +108,44 @@ internal class WardrobeRepository internal constructor(
         checkExpected(old, expected)
         check(dao.updateItem(old.copy(deletedAt = Instant.now().toString(), photoStoragePath = null)) == 1)
         mark("item", old.id)
+        // Keep the garment tombstone and archive its active collection links atomically.
+        for (link in dao.membershipsOfItem(owner, old.id)) archiveLink(link)
+    }
+    private suspend fun archiveLink(link: CollectionItemEntity) {
+        dao.upsertMembership(link.copy(deletedAt = Instant.now().toString()))
+        mark("collection_item", link.id)
+    }
+    private suspend fun checkCollection(expected: CollectionSnapshot): CollectionEntity {
+        val old = dao.findCollection(owner, WardrobeRules.id(expected.collection.id))?.takeIf { it.deletedAt == null }
+            ?: throw WardrobeFailure(WardrobeIssue.COLLECTION_MISSING)
+        if (!CollectionRules.sameContent(old, expected.collection) ||
+            !CollectionRules.sameLinks(dao.activeMemberships(owner, old.id), expected.links))
+            throw WardrobeFailure(WardrobeIssue.STALE_COLLECTION)
+        return old
+    }
+    suspend fun saveCollection(expected: CollectionSnapshot?, draft: CollectionDraft): CollectionEntity = database.withTransaction {
+        val d = CollectionRules.normalize(draft)
+        val old = expected?.let { checkCollection(it) }
+        if (dao.activeCollections(owner).any { it.id != old?.id && it.title.equals(d.title, ignoreCase = true) })
+            throw WardrobeFailure(WardrobeIssue.DUPLICATE_COLLECTION)
+        for (id in d.itemIds) item(id)
+        val next = old?.copy(title = d.title, seasonLabel = d.season) ?: CollectionEntity(owner, newId(), d.title, d.season)
+        if (next != old) { dao.upsertCollection(next); mark("collection", next.id) }
+        val existing = dao.activeMemberships(owner, next.id)
+        for (link in existing) if (link.clothingItemId !in d.itemIds) archiveLink(link)
+        val added = d.itemIds - existing.map { it.clothingItemId }.toSet()
+        for (id in added) {
+            val link = CollectionItemEntity(owner, newId(), next.id, id)
+            dao.upsertMembership(link)
+            mark("collection_item", link.id)
+        }
+        next
+    }
+    suspend fun deleteCollection(expected: CollectionSnapshot): Unit = database.withTransaction {
+        val old = checkCollection(expected)
+        for (link in dao.activeMemberships(owner, old.id)) archiveLink(link)
+        dao.upsertCollection(old.copy(deletedAt = Instant.now().toString()))
+        mark("collection", old.id)
     }
     override fun close() = database.close()
 

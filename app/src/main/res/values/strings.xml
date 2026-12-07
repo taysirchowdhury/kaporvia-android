@@ -160,4 +160,23 @@
     <string name="wardrobe_clear_filters">Clear filters</string>
     <string name="wardrobe_filtered_count">%1$d of %2$d pieces</string>
     <string name="wardrobe_no_results">No matching pieces. Try a different search or clear filters.</string>
+    <string name="collection_title">Collections</string>
+    <string name="collection_back">Back to wardrobe</string>
+    <string name="collection_kicker">CURATE YOUR SEASONS</string>
+    <string name="collection_new">New collection</string>
+    <string name="collection_edit">Edit collection</string>
+    <string name="collection_name">Collection name</string>
+    <string name="collection_season">Season (optional)</string>
+    <string name="collection_choose_items">Choose clothing</string>
+    <string name="collection_choose_hint">Select the pieces to include. A piece can belong to multiple collections.</string>
+    <string name="collection_no_items">Add clothing to your wardrobe first, or save an empty collection.</string>
+    <string name="collection_empty_title">A collection for every season.</string>
+    <string name="collection_empty_body">Gather your favorite pieces into a collection for any season or occasion.</string>
+    <string name="collection_duplicate">A collection with this name already exists.</string>
+    <string name="collection_missing">This collection is no longer available.</string>
+    <string name="collection_stale">This collection changed. Close the editor and reopen it to try again.</string>
+    <string name="collection_delete_title">Delete collection?</string>
+    <string name="collection_delete_body">This removes the collection, but keeps its clothing in your wardrobe.</string>
+    <string name="collection_edit_a11y">Edit %1$s, %2$s</string>
+    <plurals name="collection_count"><item quantity="one">%d collection</item><item quantity="other">%d collections</item></plurals>
 </resources>

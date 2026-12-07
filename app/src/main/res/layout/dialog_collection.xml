@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:fillViewport="true">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="22dp" android:paddingBottom="8dp">
+        <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Kaporvia.Field" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/collection_name" android:layout_marginTop="10dp">
+            <com.google.android.material.textfield.TextInputEditText android:id="@+id/collection_title_input" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="textCapSentences" android:maxLines="1"/>
+        </com.google.android.material.textfield.TextInputLayout>
+        <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Kaporvia.Field" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/collection_season" android:layout_marginTop="10dp">
+            <com.google.android.material.textfield.TextInputEditText android:id="@+id/collection_season_input" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="textCapSentences" android:maxLines="1"/>
+        </com.google.android.material.textfield.TextInputLayout>
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/collection_choose_items" android:textColor="@color/ink" android:textSize="17sp" android:paddingTop="16dp"/>
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/collection_choose_hint" android:textAppearance="@style/Kaporvia.Body" android:paddingBottom="6dp"/>
+        <TextView android:id="@+id/collection_no_items" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/collection_no_items" android:textAppearance="@style/Kaporvia.Body" android:visibility="gone"/>
+        <LinearLayout android:id="@+id/collection_choices" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"/>
+        <TextView android:id="@id/wardrobe_form_error" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/error" android:accessibilityLiveRegion="polite" android:visibility="gone" android:paddingTop="10dp"/>
+    </LinearLayout>
+</ScrollView>

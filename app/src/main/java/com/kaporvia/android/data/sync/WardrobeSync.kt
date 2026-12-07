@@ -41,6 +41,19 @@ internal object WardrobeWire {
         .nullable("primary_color", i.primaryColor).nullable("color_hex", i.colorHex).nullable("occasion", i.occasion)
         .nullable("brand", i.brand).nullable("notes", i.notes).nullable("photo_storage_path", i.photoStoragePath)
         .nullable("deleted_at", instant(i.deletedAt))
+    fun collection(row: JSONObject, owner: String): CollectionEntity {
+        require(row.getString("user_id") == owner)
+        return CollectionEntity(owner, WardrobeRules.id(row.getString("id")), row.getString("title"), row.field("season_label"),
+            row.getInt("revision").also { require(it > 0) }, row.getString("created_at"), row.getString("updated_at"), instant(row.field("deleted_at")))
+    }
+    fun membership(row: JSONObject, owner: String): CollectionItemEntity {
+        require(row.getString("user_id") == owner)
+        return CollectionItemEntity(owner, WardrobeRules.id(row.getString("id")), WardrobeRules.id(row.getString("collection_id")),
+            WardrobeRules.id(row.getString("clothing_item_id")), row.getInt("revision").also { require(it > 0) },
+            row.getString("created_at"), row.getString("updated_at"), instant(row.field("deleted_at")))
+    }
+    fun body(c: CollectionEntity) = JSONObject().put("title", c.title).nullable("season_label", c.seasonLabel).nullable("deleted_at", instant(c.deletedAt))
+    fun body(m: CollectionItemEntity) = JSONObject().put("collection_id", m.collectionId).put("clothing_item_id", m.clothingItemId).nullable("deleted_at", instant(m.deletedAt))
     // Equal desired content allows recovery after the server committed a request but the response was lost.
     fun same(a: JSONObject, b: JSONObject): Boolean = a.keys().asSequence().toSet() == b.keys().asSequence().toSet() &&
         a.keys().asSequence().all { key ->
@@ -62,6 +75,8 @@ internal class WardrobeSync(private val remote: WardrobeRemote, private val db: 
     private val dao = db.wardrobeDao()
     private val categoryTable = "clothing_categories"
     private val itemTable = "clothing_items"
+    private val collectionTable = "seasonal_collections"
+    private val membershipTable = "collection_items"
     private fun filter(id: String) = "user_id=eq.$owner&id=eq.$id"
     private suspend fun read(table: String, id: String): JSONObject? {
         val rows = remote.request(owner, "GET", table, "select=*&${filter(id)}")
@@ -124,6 +139,34 @@ internal class WardrobeSync(private val remote: WardrobeRemote, private val db: 
                 serverCreatedAt = server.serverCreatedAt, serverUpdatedAt = server.serverUpdatedAt))
         }
     }
+    private suspend fun pushCollection(mark: PendingMutation) {
+        val local = db.withTransaction {
+            if (dao.pendingRecord(owner, mark.recordKind, mark.recordId) != mark) null
+            else dao.findCollection(owner, mark.recordId) ?: error("Missing pending collection")
+        } ?: return
+        val server = WardrobeWire.collection(write(collectionTable, local.id, local.serverRevision, WardrobeWire.body(local)) {
+            WardrobeWire.body(WardrobeWire.collection(it, owner))
+        }, owner)
+        db.withTransaction {
+            val current = dao.findCollection(owner, local.id) ?: error("Missing collection")
+            if (dao.acknowledge(owner, mark.recordKind, mark.recordId, mark.generation) == 1) dao.upsertCollection(server)
+            else dao.upsertCollection(current.copy(serverRevision = server.serverRevision, serverCreatedAt = server.serverCreatedAt, serverUpdatedAt = server.serverUpdatedAt))
+        }
+    }
+    private suspend fun pushMembership(mark: PendingMutation) {
+        val local = db.withTransaction {
+            if (dao.pendingRecord(owner, mark.recordKind, mark.recordId) != mark) null
+            else dao.findMembership(owner, mark.recordId) ?: error("Missing pending membership")
+        } ?: return
+        val server = WardrobeWire.membership(write(membershipTable, local.id, local.serverRevision, WardrobeWire.body(local)) {
+            WardrobeWire.body(WardrobeWire.membership(it, owner))
+        }, owner)
+        db.withTransaction {
+            val current = dao.findMembership(owner, local.id) ?: error("Missing membership")
+            if (dao.acknowledge(owner, mark.recordKind, mark.recordId, mark.generation) == 1) dao.upsertMembership(server)
+            else dao.upsertMembership(current.copy(serverRevision = server.serverRevision, serverCreatedAt = server.serverCreatedAt, serverUpdatedAt = server.serverUpdatedAt))
+        }
+    }
     private suspend fun pull(table: String) {
         var after: String? = null
         while (true) {
@@ -136,12 +179,24 @@ internal class WardrobeSync(private val remote: WardrobeRemote, private val db: 
                     val row = rows.getJSONObject(n)
                     val id = WardrobeRules.id(row.getString("id"))
                     require(row.getString("user_id") == owner)
-                    val kind = if (table == categoryTable) "category" else "item"
+                    val kind = when(table) {
+                        categoryTable -> "category"
+                        itemTable -> "item"
+                        collectionTable -> "collection"
+                        membershipTable -> "collection_item"
+                        else -> error("Unknown table")
+                    }
                     if (dao.pendingRecord(owner, kind, id) != null) continue
                     if (kind == "category") {
                         val server = WardrobeWire.category(row, owner)
                         val previous = dao.findCategory(owner, id)
                         if ((previous?.serverRevision ?: 0) <= requireNotNull(server.serverRevision)) dao.upsertCategory(server)
+                    } else if (kind == "collection") {
+                        val server = WardrobeWire.collection(row, owner)
+                        if ((dao.findCollection(owner,id)?.serverRevision ?: 0) <= requireNotNull(server.serverRevision)) dao.upsertCollection(server)
+                    } else if (kind == "collection_item") {
+                        val server = WardrobeWire.membership(row, owner)
+                        if ((dao.findMembership(owner,id)?.serverRevision ?: 0) <= requireNotNull(server.serverRevision)) dao.upsertMembership(server)
                     } else {
                         val server = WardrobeWire.item(row, owner)
                         val previous = dao.findItem(owner, id)
@@ -158,16 +213,32 @@ internal class WardrobeSync(private val remote: WardrobeRemote, private val db: 
         remote.verify(owner)
         pull(categoryTable)
         pull(itemTable)
+        pull(collectionTable)
+        pull(membershipTable)
         val pending = dao.pending(owner)
         // Categories must exist before dependent items, including an unsynced deleted category.
         // Category tombstones are permitted by the server and its FK remains intact.
         var conflict = false
-        for (mark in pending.sortedBy { if (it.recordKind == "category") 0 else 1 }) {
+        // Parents before children. Archive membership tombstones before active insertions
+        // so removing and re-adding a garment offline does not violate the unique active pair index.
+        val ordered = pending.map { mark ->
+            val order = when(mark.recordKind) {
+                "category" -> 0
+                "item" -> 1
+                "collection" -> if (dao.findCollection(owner, mark.recordId)?.deletedAt != null) 2 else 3
+                "collection_item" -> if (dao.findMembership(owner, mark.recordId)?.deletedAt != null) 4 else 5
+                else -> 6
+            }
+            mark to order
+        }.sortedBy { it.second }.map { it.first }
+        for (mark in ordered) {
             coroutineContext.ensureActive()
             try {
                 when (mark.recordKind) {
                     "category" -> pushCategory(mark)
                     "item" -> pushItem(mark)
+                    "collection" -> pushCollection(mark)
+                    "collection_item" -> pushMembership(mark)
                     else -> error("Unknown mutation")
                 }
             } catch (_: SyncConflict) { conflict = true }

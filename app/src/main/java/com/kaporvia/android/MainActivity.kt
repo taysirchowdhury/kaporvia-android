@@ -42,6 +42,7 @@ class MainActivity : AppCompatActivity() {
     private val model: AuthViewModel by viewModels()
     private val wardrobe: WardrobeViewModel by viewModels()
     private var wardrobeAdapter: WardrobeAdapter? = null
+    private var collectionAdapter: CollectionAdapter? = null
     private var chipKey: List<Any?> = emptyList()
     private val photos by lazy { com.kaporvia.android.data.photo.PhotoFiles(this) }
     private lateinit var wardrobeDialogs: WardrobeDialogs
@@ -59,7 +60,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.nav_wardrobe).setOnClickListener { model.navigate(Screen.HOME) }
         findViewById<View>(R.id.nav_account).setOnClickListener { model.navigate(Screen.ACCOUNT) }
         findViewById<View>(R.id.nav_add).setOnClickListener {
-            if (model.state.value.screen == Screen.ACCOUNT) { addOnHome = true; model.navigate(Screen.HOME) }
+            if (model.state.value.screen in setOf(Screen.ACCOUNT, Screen.COLLECTIONS)) { addOnHome = true; model.navigate(Screen.HOME) }
             else openClothing(null)
         }
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main)) { view, insets ->
@@ -76,7 +77,7 @@ class MainActivity : AppCompatActivity() {
                 when (state.screen) {
                     Screen.LOGIN, Screen.REGISTER -> model.navigate(Screen.WELCOME)
                     Screen.PROFILE -> model.navigate(Screen.ACCOUNT)
-                    Screen.ACCOUNT -> model.navigate(Screen.HOME)
+                    Screen.ACCOUNT, Screen.COLLECTIONS -> model.navigate(Screen.HOME)
                     else -> finish()
                 }
             }
@@ -123,6 +124,7 @@ class MainActivity : AppCompatActivity() {
         if (rendered != state.screen) {
             wardrobeDialogs.dismiss()
             wardrobeAdapter = null
+            collectionAdapter = null
             chipKey = emptyList()
             hideKeyboard()
             val layout = when (state.screen) {
@@ -130,6 +132,7 @@ class MainActivity : AppCompatActivity() {
                 Screen.WELCOME -> R.layout.screen_welcome
                 Screen.LOGIN, Screen.REGISTER -> R.layout.screen_auth
                 Screen.HOME -> R.layout.screen_home
+                Screen.COLLECTIONS -> R.layout.screen_collections
                 Screen.ACCOUNT -> R.layout.screen_account
                 Screen.PROFILE -> R.layout.screen_profile
                 Screen.RESTORE -> R.layout.screen_restore
@@ -155,7 +158,7 @@ class MainActivity : AppCompatActivity() {
         if (state.message != null) status.setText(state.message) else status.text = ""
         findViewById<View>(R.id.appearance).isEnabled = !state.busy
         setInteractive(host, !state.busy)
-        val showNav = state.screen in setOf(Screen.HOME, Screen.ACCOUNT)
+        val showNav = state.screen in setOf(Screen.HOME, Screen.COLLECTIONS, Screen.ACCOUNT)
         findViewById<View>(R.id.wardrobe_nav).isVisible = showNav
         findViewById<View>(R.id.nav_wardrobe).isSelected = state.screen == Screen.HOME
         findViewById<View>(R.id.nav_account).isSelected = state.screen == Screen.ACCOUNT
@@ -167,6 +170,13 @@ class MainActivity : AppCompatActivity() {
             renderWardrobe(wardrobe.state.value)
             if (state.screen == Screen.HOME && addOnHome) { addOnHome = false; openClothing(null) }
         }
+    }
+    private fun openCollection(card: com.kaporvia.android.data.CollectionCard?) {
+        val owner = model.state.value.account?.userId ?: return
+        val data = wardrobe.state.value
+        if (model.state.value.busy || data.busy || data.loading || data.owner != owner || data.error != null) return
+        if (card != null && card.snapshot.collection.userId != owner) return
+        wardrobeDialogs.collection(owner,card,data.items)
     }
     private fun openClothing(item: ClothingItemEntity?) {
         val account = model.state.value.account ?: return
@@ -182,7 +192,22 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.nav_add).isEnabled = enabled
         findViewById<View>(R.id.nav_wardrobe).isEnabled = !auth.busy && !data.busy
         findViewById<View>(R.id.nav_account).isEnabled = !auth.busy && !data.busy
+        if (rendered == Screen.COLLECTIONS && auth.screen == Screen.COLLECTIONS) {
+            val owner = data.owner
+            val cards = if (owner != null && owner == auth.account?.userId) com.kaporvia.android.data.CollectionRules.cards(owner,data.collections,data.memberships,data.items) else emptyList()
+            val loading = !matching || data.loading
+            host.findViewById<View>(R.id.collection_progress).isVisible = loading
+            host.findViewById<View>(R.id.collection_empty).isVisible = !loading && cards.isEmpty() && data.error == null
+            host.findViewById<View>(R.id.collection_grid).isVisible = !loading && cards.isNotEmpty()
+            host.findViewById<View>(R.id.collection_new).isEnabled = enabled
+            host.findViewById<View>(R.id.sync_now).isEnabled = matching && !auth.busy && !data.busy
+            text(R.id.collection_count).text = if (loading) getString(R.string.wardrobe_loading) else resources.getQuantityString(R.plurals.collection_count,cards.size,cards.size)
+            collectionAdapter?.submitList(cards.map { card -> CollectionTile(card,card.items.firstOrNull { photos.ready(it.userId,it.id,it.photoStoragePath) }) })
+            renderSyncStatus(data,loading)
+            return
+        }
         if (rendered != Screen.HOME || auth.screen != Screen.HOME) return
+        host.findViewById<View>(R.id.open_collections).isEnabled = enabled
         val allItems = if (matching) data.items else emptyList()
         val filter = if (matching) data.filter else WardrobeFilter()
         val categories = if (matching) data.categories else emptyList()
@@ -232,6 +257,9 @@ class MainActivity : AppCompatActivity() {
         host.findViewById<View>(R.id.sync_now).isEnabled = matching && !auth.busy && !data.busy
         val cats = data.categories.associate { it.id to it.name }
         wardrobeAdapter?.submitList(items.map { WardrobeCard(it, cats[it.categoryId] ?: getString(R.string.wardrobe_category_archived), photos.ready(it.userId,it.id,it.photoStoragePath)) })
+        renderSyncStatus(data,loading)
+    }
+    private fun renderSyncStatus(data: WardrobeState, loading: Boolean) {
         val work = data.work
         val latest = work.filter { it.state.isFinished }.maxByOrNull { it.outputData.getLong("completedAt", 0L) }
         text(R.id.wardrobe_sync_status).text = when {
@@ -294,11 +322,23 @@ class MainActivity : AppCompatActivity() {
                 }
                 click(R.id.clear_wardrobe_filters) { wardrobe.state.value.owner?.let { owner -> wardrobe.filter(owner) { WardrobeFilter() } } }
                 click(R.id.wardrobe_empty_add) { openClothing(null) }
+                click(R.id.open_collections) { model.navigate(Screen.COLLECTIONS) }
                 click(R.id.new_category) {
                     val owner = model.state.value.account?.userId
                     if (owner != null && wardrobe.state.value.owner == owner && !wardrobe.state.value.busy)
                         wardrobeDialogs.manageCategories(owner, wardrobe.state.value.categories)
                 }
+                click(R.id.sync_now) { model.state.value.account?.userId?.let { wardrobe.sync(it) } }
+                click(R.id.reconnect_account) { model.restore() }
+            }
+            Screen.COLLECTIONS -> {
+                collectionAdapter = CollectionAdapter(lifecycleScope) { openCollection(it) }
+                host.findViewById<RecyclerView>(R.id.collection_grid).apply {
+                    layoutManager = GridLayoutManager(this@MainActivity, 2)
+                    adapter = collectionAdapter
+                }
+                click(R.id.collection_back) { model.navigate(Screen.HOME) }
+                click(R.id.collection_new) { openCollection(null) }
                 click(R.id.sync_now) { model.state.value.account?.userId?.let { wardrobe.sync(it) } }
                 click(R.id.reconnect_account) { model.restore() }
             }

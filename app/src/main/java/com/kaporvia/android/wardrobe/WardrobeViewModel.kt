@@ -23,7 +23,9 @@ internal data class WardrobeState(
     val work: List<WorkInfo> = emptyList(),
     val busy: Boolean = false,
     val error: Int? = null,
-    val filter: WardrobeFilter = WardrobeFilter()
+    val filter: WardrobeFilter = WardrobeFilter(),
+    val collections: List<CollectionEntity> = emptyList(),
+    val memberships: List<CollectionItemEntity> = emptyList()
 )
 
 internal class WardrobeViewModel(app: Application) : AndroidViewModel(app) {
@@ -50,8 +52,11 @@ internal class WardrobeViewModel(app: Application) : AndroidViewModel(app) {
                         // Include running periodic work without presenting an idle recurring job as a queued edit.
                         immediate + periodic.filter { it.state == WorkInfo.State.RUNNING }
                     }
-                    combine(repository.items, repository.categories, repository.pendingCount, workInfo) { items, categories, pending, work ->
+                    val wardrobeData = combine(repository.items, repository.categories, repository.pendingCount, workInfo) { items, categories, pending, work ->
                         WardrobeState(owner, false, items, categories, pending, work)
+                    }
+                    combine(wardrobeData, repository.collections, repository.memberships) { data, collections, memberships ->
+                        data.copy(collections = collections, memberships = memberships)
                     }.collect { next ->
                         mutable.update { old -> if (old.owner == owner) next.copy(busy = old.busy, error = old.error, filter = old.filter) else old }
                     }
@@ -81,6 +86,9 @@ internal class WardrobeViewModel(app: Application) : AndroidViewModel(app) {
             WardrobeIssue.STALE_ITEM -> R.string.wardrobe_stale_item
             WardrobeIssue.STALE_CATEGORY -> R.string.wardrobe_stale_category
             WardrobeIssue.CATEGORY_IN_USE -> R.string.wardrobe_category_in_use
+            WardrobeIssue.DUPLICATE_COLLECTION -> R.string.collection_duplicate
+            WardrobeIssue.COLLECTION_MISSING -> R.string.collection_missing
+            WardrobeIssue.STALE_COLLECTION -> R.string.collection_stale
             else -> R.string.wardrobe_invalid_field
         }
         else -> R.string.generic_error
@@ -114,6 +122,12 @@ internal class WardrobeViewModel(app: Application) : AndroidViewModel(app) {
     }, result)
     fun deleteCategory(owner: String, category: ClothingCategoryEntity, result: (Int?) -> Unit) = mutate(owner, { repo ->
         repo.deleteCategory(category.id, category)
+    }, result)
+    fun saveCollection(owner: String, expected: CollectionSnapshot?, draft: CollectionDraft, result: (Int?) -> Unit) = mutate(owner, { repo ->
+        repo.saveCollection(expected, draft)
+    }, result)
+    fun deleteCollection(owner: String, expected: CollectionSnapshot, result: (Int?) -> Unit) = mutate(owner, { repo ->
+        repo.deleteCollection(expected)
     }, result)
     fun delete(owner: String, item: ClothingItemEntity, result: (Int?) -> Unit) = mutate(owner, { repo -> repo.deleteItem(item.id, item) }, result)
 }

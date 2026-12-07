@@ -9,8 +9,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import java.util.UUID
 
 @Database(
-    entities = [ClothingCategoryEntity::class, ClothingItemEntity::class, PendingMutation::class],
-    version = 2,
+    entities = [ClothingCategoryEntity::class, ClothingItemEntity::class, PendingMutation::class, CollectionEntity::class, CollectionItemEntity::class],
+    version = 3,
     exportSchema = true
 )
 internal abstract class WardrobeDatabase : RoomDatabase() {
@@ -27,6 +27,15 @@ internal abstract class WardrobeDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `seasonal_collections` (`userId` TEXT NOT NULL, `id` TEXT NOT NULL, `title` TEXT NOT NULL, `seasonLabel` TEXT, `serverRevision` INTEGER, `serverCreatedAt` TEXT, `serverUpdatedAt` TEXT, `deletedAt` TEXT, PRIMARY KEY(`userId`, `id`))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `collection_items` (`userId` TEXT NOT NULL, `id` TEXT NOT NULL, `collectionId` TEXT NOT NULL, `clothingItemId` TEXT NOT NULL, `serverRevision` INTEGER, `serverCreatedAt` TEXT, `serverUpdatedAt` TEXT, `deletedAt` TEXT, PRIMARY KEY(`userId`, `id`), FOREIGN KEY(`userId`, `collectionId`) REFERENCES `seasonal_collections`(`userId`, `id`) ON UPDATE NO ACTION ON DELETE NO ACTION, FOREIGN KEY(`userId`, `clothingItemId`) REFERENCES `clothing_items`(`userId`, `id`) ON UPDATE NO ACTION ON DELETE NO ACTION)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_collection_items_userId_collectionId` ON `collection_items` (`userId`, `collectionId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_collection_items_userId_clothingItemId` ON `collection_items` (`userId`, `clothingItemId`)")
+            }
+        }
+
         // Caller must supply the authenticated account ID, and own/close the instance.
         // No destructive migration fallback: preserve users' data when upgrading.
         internal fun databaseName(ownerId: String): String {
@@ -40,6 +49,6 @@ internal abstract class WardrobeDatabase : RoomDatabase() {
                 context.applicationContext,
                 WardrobeDatabase::class.java,
                 databaseName(ownerId)
-            ).addMigrations(MIGRATION_1_2).enableMultiInstanceInvalidation().build()
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).enableMultiInstanceInvalidation().build()
     }
 }

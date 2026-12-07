@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.collect
 import com.kaporvia.android.data.sync.WardrobeWork
 import java.io.IOException
 
-internal enum class Screen { LOADING, WELCOME, LOGIN, REGISTER, HOME, ACCOUNT, PROFILE, RESTORE }
+internal enum class Screen { LOADING, WELCOME, LOGIN, REGISTER, HOME, COLLECTIONS, ACCOUNT, PROFILE, RESTORE }
 internal data class UiState(val screen: Screen = Screen.LOADING, val busy: Boolean = false,
                             val account: Account? = null, val message: Int? = null,
                             val isError: Boolean = true)
@@ -76,7 +76,8 @@ internal class AuthViewModel(app: Application) : AndroidViewModel(app) {
         val allowed = when (current.screen) {
             Screen.WELCOME -> screen == Screen.LOGIN || screen == Screen.REGISTER
             Screen.LOGIN, Screen.REGISTER -> screen in setOf(Screen.LOGIN, Screen.REGISTER, Screen.WELCOME)
-            Screen.HOME -> screen == Screen.ACCOUNT
+            Screen.HOME -> screen == Screen.ACCOUNT || screen == Screen.COLLECTIONS
+            Screen.COLLECTIONS -> screen == Screen.HOME || screen == Screen.ACCOUNT
             Screen.ACCOUNT -> screen == Screen.HOME || (screen == Screen.PROFILE && current.account?.offline == false)
             Screen.PROFILE -> screen == Screen.ACCOUNT
             else -> false

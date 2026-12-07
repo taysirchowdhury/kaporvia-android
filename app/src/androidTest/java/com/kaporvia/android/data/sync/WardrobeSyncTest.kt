@@ -253,4 +253,30 @@ class WardrobeSyncTest {
         } finally { repo.close(); clearTestPhotos(owner) }
     }
 
+    @Test fun collectionSyncAndMembershipTombstones() = runBlocking {
+        val owner=id(); val remote=Remote(owner); val database=db(); val second=db()
+        val repo=WardrobeRepository(database,owner); val dao=database.wardrobeDao()
+        try {
+            val cat=repo.createCategory("Tops","top"); val item=repo.createItem(ClothingDraft(cat.id,"Shirt"))
+            val c=repo.saveCollection(null,CollectionDraft("Summer","Summer",setOf(item.id)))
+            val sync=WardrobeSync(remote,database,owner)
+            assertTrue(sync.run()); assertEquals(0,repo.pendingCount.first())
+            assertTrue(WardrobeSync(remote,second,owner).run())
+            assertEquals(c.id,second.wardrobeDao().observeCollections(owner).first().single().id)
+            assertEquals(item.id,second.wardrobeDao().activeMemberships(owner,c.id).single().clothingItemId)
+            val old=dao.findCollection(owner,c.id)!!
+            val originalLink=dao.activeMemberships(owner,c.id).single()
+            repo.saveCollection(CollectionSnapshot(old,listOf(originalLink)),CollectionDraft("Summer",null,emptySet()))
+            val newSnapshot=CollectionSnapshot(dao.findCollection(owner,c.id)!!,emptyList())
+            repo.saveCollection(newSnapshot,CollectionDraft("Summer",null,setOf(item.id)))
+            assertTrue(sync.run()); assertEquals(0,repo.pendingCount.first())
+            assertFalse(remote.tables.getValue("collection_items").getValue(originalLink.id).isNull("deleted_at"))
+            val latest=CollectionSnapshot(dao.findCollection(owner,c.id)!!,dao.activeMemberships(owner,c.id))
+            repo.deleteCollection(latest); assertTrue(sync.run())
+            assertFalse(remote.tables.getValue("seasonal_collections").getValue(c.id).isNull("deleted_at"))
+            assertTrue(WardrobeSync(remote,second,owner).run())
+            assertTrue(second.wardrobeDao().observeCollections(owner).first().isEmpty())
+            assertEquals(item.id,second.wardrobeDao().observeItems(owner).first().single().id)
+        } finally { repo.close(); second.close() }
+    }
 }

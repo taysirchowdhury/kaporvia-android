@@ -61,6 +61,33 @@ internal interface WardrobeDao {
     @Upsert
     suspend fun upsertItem(item: ClothingItemEntity)
 
+    @Query("SELECT * FROM seasonal_collections WHERE userId = :owner AND deletedAt IS NULL ORDER BY title COLLATE NOCASE, id")
+    fun observeCollections(owner: String): Flow<List<CollectionEntity>>
+
+    @Query("SELECT * FROM collection_items WHERE userId = :owner AND deletedAt IS NULL ORDER BY id")
+    fun observeMemberships(owner: String): Flow<List<CollectionItemEntity>>
+
+    @Query("SELECT * FROM seasonal_collections WHERE userId = :owner AND deletedAt IS NULL")
+    suspend fun activeCollections(owner: String): List<CollectionEntity>
+
+    @Query("SELECT * FROM seasonal_collections WHERE userId = :owner AND id = :id LIMIT 1")
+    suspend fun findCollection(owner: String, id: String): CollectionEntity?
+
+    @Query("SELECT * FROM collection_items WHERE userId = :owner AND id = :id LIMIT 1")
+    suspend fun findMembership(owner: String, id: String): CollectionItemEntity?
+
+    @Query("SELECT * FROM collection_items WHERE userId = :owner AND collectionId = :id AND deletedAt IS NULL")
+    suspend fun activeMemberships(owner: String, id: String): List<CollectionItemEntity>
+
+    @Query("SELECT * FROM collection_items WHERE userId = :owner AND clothingItemId = :id AND deletedAt IS NULL")
+    suspend fun membershipsOfItem(owner: String, id: String): List<CollectionItemEntity>
+
+    @Upsert
+    suspend fun upsertCollection(collection: CollectionEntity)
+
+    @Upsert
+    suspend fun upsertMembership(membership: CollectionItemEntity)
+
     @Query("SELECT COUNT(*) FROM wardrobe_outbox WHERE userId = :owner")
     fun observePendingCount(owner: String): Flow<Int>
 }

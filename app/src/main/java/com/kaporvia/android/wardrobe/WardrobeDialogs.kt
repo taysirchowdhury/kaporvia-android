@@ -1,6 +1,10 @@
 package com.kaporvia.android.wardrobe
 
 import android.content.DialogInterface
+import android.widget.LinearLayout
+import com.google.android.material.checkbox.MaterialCheckBox
+import com.kaporvia.android.data.CollectionCard
+import com.kaporvia.android.data.CollectionDraft
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -62,6 +66,54 @@ internal class WardrobeDialogs(private val activity: AppCompatActivity, private 
         dialog.setCancelable(!value)
         for (button in listOf(DialogInterface.BUTTON_POSITIVE, DialogInterface.BUTTON_NEGATIVE, DialogInterface.BUTTON_NEUTRAL))
             dialog.getButton(button)?.isEnabled = !value
+    }
+    fun collection(owner: String, card: CollectionCard?, items: List<ClothingItemEntity>) {
+        val view = activity.layoutInflater.inflate(R.layout.dialog_collection, null)
+        val snapshot = card?.snapshot
+        field(view,R.id.collection_title_input).setText(snapshot?.collection?.title.orEmpty())
+        field(view,R.id.collection_season_input).setText(snapshot?.collection?.seasonLabel.orEmpty())
+        val selected = card?.items?.map { it.id }?.toSet().orEmpty()
+        val list = view.findViewById<LinearLayout>(R.id.collection_choices)
+        val choices = items.filter { it.userId == owner && it.deletedAt == null }.map { item ->
+            val check = MaterialCheckBox(activity).apply {
+                text = listOfNotNull(item.name,item.primaryColor).joinToString(" · ")
+                setTextColor(ContextCompat.getColor(activity,R.color.ink))
+                minHeight = (48 * resources.displayMetrics.density).toInt()
+                isChecked = item.id in selected
+            }
+            list.addView(check, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            item.id to check
+        }
+        view.findViewById<View>(R.id.collection_no_items).isVisible = choices.isEmpty()
+        val form = builder().setTitle(if (card == null) R.string.collection_new else R.string.collection_edit)
+            .setView(view).setNegativeButton(R.string.cancel,null).setPositiveButton(R.string.wardrobe_save,null)
+        if (snapshot != null) form.setNeutralButton(R.string.wardrobe_delete,null)
+        val dialog = form.create()
+        show(dialog)
+        dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+            val draft = CollectionDraft(value(view,R.id.collection_title_input),value(view,R.id.collection_season_input),
+                choices.filter { it.second.isChecked }.map { it.first }.toSet())
+            busy(dialog,true)
+            model.saveCollection(owner,snapshot,draft) { failure ->
+                if (current === dialog) { busy(dialog,false); if (failure == null) dialog.dismiss() else error(view,failure) }
+            }
+        }
+        if (snapshot != null) dialog.getButton(DialogInterface.BUTTON_NEUTRAL).setOnClickListener {
+            val confirm = builder().setTitle(R.string.collection_delete_title).setMessage(R.string.collection_delete_body)
+                .setNegativeButton(R.string.cancel,null).setPositiveButton(R.string.wardrobe_delete,null).create()
+            show(confirm)
+            confirm.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+                busy(confirm,true)
+                model.deleteCollection(owner,snapshot) { failure ->
+                    if (current === confirm) {
+                        busy(confirm,false)
+                        if (failure == null) confirm.dismiss()
+                        else if (failure == R.string.wardrobe_access_required) { dismiss(); accessRequired() }
+                        else confirm.setMessage(activity.getString(failure))
+                    }
+                }
+            }
+        }
     }
     private val slots = listOf("top" to R.string.wardrobe_slot_top, "bottom" to R.string.wardrobe_slot_bottom,
         "footwear" to R.string.wardrobe_slot_footwear, "outerwear" to R.string.wardrobe_slot_outerwear,
