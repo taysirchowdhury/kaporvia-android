@@ -118,6 +118,7 @@ internal class StudioController(private val activity: AppCompatActivity,private 
         click(R.id.studio_redo) { edit(StudioEdits::redo) }
         click(R.id.studio_new) { confirmReset { owner?.let { model.openStudio(it,null) }; error.isVisible=false } }
         click(R.id.studio_open) { chooseSaved() }
+        click(R.id.studio_recommend) { chooseRecommendation() }
         click(R.id.studio_remove) { removePiece() }
         click(R.id.studio_save) { owner?.let { id ->
             // Read the editor's actual value before committing, even if a state collector is delayed.
@@ -158,6 +159,62 @@ internal class StudioController(private val activity: AppCompatActivity,private 
             edit { it.copy(selected=choices[which].itemId) }
         }.setNegativeButton(R.string.cancel,null))
     }
+    private fun recommendations(data: WardrobeState, id: String, filter: RecommendationFilter) =
+        RecommendationRules.generate(id,data.items,data.categories,data.collections,data.memberships,filter)
+    private fun chooseRecommendation() {
+        val id=owner ?: return
+        val data=model.state.value
+        if(data.owner!=id || !enabled) return
+        val occasions=RecommendationRules.occasions(id,data.items)
+        val collections=data.collections.filter { it.userId==id && it.deletedAt==null }
+            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+        val form=activity.layoutInflater.inflate(R.layout.dialog_recommendations,null)
+        fun choices(viewId:Int,labels:List<String>): android.widget.Spinner = form.findViewById<android.widget.Spinner>(viewId).apply {
+            adapter=android.widget.ArrayAdapter(activity,android.R.layout.simple_spinner_dropdown_item,labels)
+        }
+        val occasion=choices(R.id.recommend_occasion,listOf(activity.getString(R.string.recommend_any_occasion))+occasions)
+        val collection=choices(R.id.recommend_collection,listOf(activity.getString(R.string.recommend_all_wardrobe))+collections.map { c ->
+            if(c.seasonLabel.isNullOrBlank()) c.title else activity.getString(R.string.recommend_collection_label,c.title,c.seasonLabel)
+        })
+        show(MaterialAlertDialogBuilder(activity).setTitle(R.string.recommend_title).setView(form)
+            .setNegativeButton(R.string.cancel,null).setPositiveButton(R.string.recommend_generate) { _,_ ->
+                if(owner!=id || !enabled || model.state.value.owner!=id) return@setPositiveButton
+                val filter=RecommendationFilter(occasions.getOrNull(occasion.selectedItemPosition-1),collections.getOrNull(collection.selectedItemPosition-1)?.id)
+                showRecommendations(id,filter)
+            })
+    }
+    private fun showRecommendations(id:String,filter:RecommendationFilter) {
+        val data=model.state.value
+        if(owner!=id || data.owner!=id || !enabled) return
+        val result=recommendations(data,id,filter)
+        if(result.suggestions.isEmpty()) {
+            val names=result.missingSlots.map { slot -> activity.getString(when(slot) {
+                "top" -> R.string.recommend_top
+                "bottom" -> R.string.recommend_bottom
+                else -> R.string.recommend_footwear
+            }) }
+            show(MaterialAlertDialogBuilder(activity).setTitle(R.string.recommend_empty)
+                .setMessage(activity.getString(R.string.recommend_missing,names.joinToString(", ")))
+                .setPositiveButton(R.string.recommend_change_filters) { _,_ -> if(owner==id && enabled) chooseRecommendation() }
+                .setNegativeButton(R.string.cancel,null))
+            return
+        }
+        val labels=result.suggestions.map { suggestion -> suggestion.pieces.joinToString("  ·  ") { it.name } }
+        show(MaterialAlertDialogBuilder(activity).setTitle(R.string.recommend_results).setItems(labels.toTypedArray()) { _,which ->
+            val selected=result.suggestions[which]
+            confirmReset {
+                val current=model.state.value
+                if(owner==id && current.owner==id && enabled) {
+                    // Recompute against the current snapshot, so a sync or deletion cannot load an outdated recommendation.
+                    val ids=selected.pieces.map { it.id }
+                    val fresh=recommendations(current,id,filter).suggestions.firstOrNull { it.pieces.map { p -> p.id }==ids }
+                    if(fresh==null) message(R.string.recommend_changed)
+                    else { model.editStudio(id) { StudioState(draft=fresh.draft(activity.getString(R.string.recommend_draft_title))) }; error.isVisible=false }
+                }
+            }
+        }.setNeutralButton(R.string.recommend_change_filters) { _,_ -> if(owner==id && enabled) chooseRecommendation() }
+            .setNegativeButton(R.string.cancel,null))
+    }
     private fun chooseSaved() {
         val choices=snapshots
         if(choices.isEmpty()) { message(R.string.studio_no_saved); return }
@@ -185,7 +242,7 @@ internal class StudioController(private val activity: AppCompatActivity,private 
         text(R.id.studio_count).text=activity.resources.getQuantityString(R.plurals.wardrobe_pieces,s.draft.placements.size,s.draft.placements.size)
         val archived=s.draft.placements.any { it.itemId !in garments }
         view(R.id.studio_archived_notice).isVisible=archived
-        for(id in listOf(R.id.studio_add,R.id.studio_new,R.id.studio_open,R.id.studio_tools,R.id.studio_save,R.id.studio_delete)) view(id).isEnabled=enabled
+        for(id in listOf(R.id.studio_add,R.id.studio_new,R.id.studio_open,R.id.studio_recommend,R.id.studio_tools,R.id.studio_save,R.id.studio_delete)) view(id).isEnabled=enabled
         view(R.id.studio_layers).isEnabled=enabled && s.draft.placements.isNotEmpty()
         view(R.id.studio_delete).isVisible=s.expected!=null
         view(R.id.studio_undo).isEnabled=enabled && s.history.undo.isNotEmpty()

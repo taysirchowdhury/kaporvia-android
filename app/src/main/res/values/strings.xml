@@ -226,4 +226,21 @@
     <string name="studio_undo">Undo</string>
     <string name="studio_redo">Redo</string>
     <string name="studio_remove_short">Remove</string>
+    <string name="recommend_title">Outfit recommendations</string>
+    <string name="recommend_explain">Find combinations from your wardrobe, using occasion, collection and color compatibility. Each suggestion includes a top, bottom and footwear. Add layers or accessories in Studio.</string>
+    <string name="recommend_any_occasion">Any occasion</string>
+    <string name="recommend_all_wardrobe">Entire wardrobe</string>
+    <string name="recommend_occasion">Occasion</string>
+    <string name="recommend_collection">Collection / season</string>
+    <string name="recommend_collection_label">%1$s (%2$s)</string>
+    <string name="recommend_generate">Find outfits</string>
+    <string name="recommend_results">Choose a suggested outfit</string>
+    <string name="recommend_empty">Not enough matching pieces</string>
+    <string name="recommend_missing">Missing matching clothing: %1$s. Try broader filters or add pieces to your wardrobe.</string>
+    <string name="recommend_top">Top</string>
+    <string name="recommend_bottom">Bottom</string>
+    <string name="recommend_footwear">Footwear</string>
+    <string name="recommend_change_filters">Change filters</string>
+    <string name="recommend_changed">Your wardrobe changed. Generate suggestions again.</string>
+    <string name="recommend_draft_title">Suggested outfit</string>
 </resources>
