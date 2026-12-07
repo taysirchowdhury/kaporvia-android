@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -33,4 +34,18 @@ internal interface WardrobeDao {
 
     @Query("SELECT * FROM clothing_categories WHERE userId = :owner AND id = :id LIMIT 1")
     suspend fun findCategory(owner: String, id: String): ClothingCategoryEntity?
+    @Query("SELECT * FROM clothing_categories WHERE userId = :owner AND deletedAt IS NULL")
+    suspend fun activeCategories(owner: String): List<ClothingCategoryEntity>
+
+    @Query("SELECT COUNT(*) FROM clothing_items WHERE userId = :owner AND categoryId = :categoryId AND deletedAt IS NULL")
+    suspend fun activeItemCount(owner: String, categoryId: String): Int
+
+    @Upsert
+    suspend fun putPending(mutation: PendingMutation)
+
+    @Query("SELECT * FROM wardrobe_outbox WHERE userId = :owner ORDER BY queuedAt, recordKind, recordId")
+    suspend fun pending(owner: String): List<PendingMutation>
+
+    @Query("SELECT COUNT(*) FROM wardrobe_outbox WHERE userId = :owner")
+    fun observePendingCount(owner: String): Flow<Int>
 }

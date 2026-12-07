@@ -1,0 +1,92 @@
+package com.kaporvia.android.data
+
+import android.content.Context
+import androidx.room.withTransaction
+import com.kaporvia.android.data.local.*
+import java.time.Instant
+import java.util.UUID
+
+/** Local-only repository. Production caller must bind it to the authorized account and close on sign-out. */
+internal class WardrobeRepository internal constructor(
+    private val database: WardrobeDatabase,
+    ownerId: String
+) : AutoCloseable {
+    private val owner = WardrobeRules.id(ownerId)
+    private val dao = database.wardrobeDao()
+    val categories = dao.observeCategories(owner)
+    val items = dao.observeItems(owner)
+    val pendingCount = dao.observePendingCount(owner)
+
+    private fun newId() = UUID.randomUUID().toString()
+    private suspend fun mark(kind: String, id: String) {
+        dao.putPending(PendingMutation(owner, kind, id, newId(), System.currentTimeMillis()))
+    }
+    private suspend fun category(id: String): ClothingCategoryEntity =
+        dao.findCategory(owner, WardrobeRules.id(id))?.takeIf { it.deletedAt == null }
+            ?: throw WardrobeFailure(WardrobeIssue.CATEGORY_MISSING)
+    private suspend fun item(id: String): ClothingItemEntity =
+        dao.findItem(owner, WardrobeRules.id(id))?.takeIf { it.deletedAt == null }
+            ?: throw WardrobeFailure(WardrobeIssue.ITEM_MISSING)
+    private suspend fun uniqueCategory(name: String, except: String? = null) {
+        if (dao.activeCategories(owner).any { it.id != except && it.name.equals(name, ignoreCase = true) })
+            throw WardrobeFailure(WardrobeIssue.DUPLICATE_CATEGORY)
+    }
+    suspend fun getItem(id: String) = item(id)
+    suspend fun createCategory(name: String, slot: String): ClothingCategoryEntity = database.withTransaction {
+        val clean = WardrobeRules.name(name, 60)
+        uniqueCategory(clean)
+        val category = ClothingCategoryEntity(owner, newId(), clean, WardrobeRules.slot(slot))
+        dao.insertCategory(category)
+        mark("category", category.id)
+        category
+    }
+    suspend fun updateCategory(id: String, name: String, slot: String): ClothingCategoryEntity = database.withTransaction {
+        val old = category(id)
+        val clean = WardrobeRules.name(name, 60)
+        uniqueCategory(clean, old.id)
+        val next = old.copy(name = clean, slotKind = WardrobeRules.slot(slot))
+        if (next != old) {
+            check(dao.updateCategory(next) == 1)
+            mark("category", next.id)
+        }
+        next
+    }
+    suspend fun deleteCategory(id: String): Unit = database.withTransaction {
+        val old = category(id)
+        if (dao.activeItemCount(owner, old.id) != 0) throw WardrobeFailure(WardrobeIssue.CATEGORY_IN_USE)
+        check(dao.updateCategory(old.copy(deletedAt = Instant.now().toString())) == 1)
+        mark("category", old.id)
+    }
+    suspend fun createItem(draft: ClothingDraft): ClothingItemEntity = database.withTransaction {
+        val d = WardrobeRules.clothing(draft)
+        category(d.categoryId)
+        val next = ClothingItemEntity(owner, newId(), d.categoryId, d.name,
+            d.primaryColor, d.colorHex, d.occasion, d.brand, d.notes)
+        dao.insertItem(next)
+        mark("item", next.id)
+        next
+    }
+    suspend fun updateItem(id: String, draft: ClothingDraft): ClothingItemEntity = database.withTransaction {
+        val old = item(id)
+        val d = WardrobeRules.clothing(draft)
+        category(d.categoryId)
+        val next = old.copy(categoryId = d.categoryId, name = d.name, primaryColor = d.primaryColor,
+            colorHex = d.colorHex, occasion = d.occasion, brand = d.brand, notes = d.notes)
+        if (next != old) {
+            check(dao.updateItem(next) == 1)
+            mark("item", next.id)
+        }
+        next
+    }
+    suspend fun deleteItem(id: String): Unit = database.withTransaction {
+        val old = item(id)
+        check(dao.updateItem(old.copy(deletedAt = Instant.now().toString())) == 1)
+        mark("item", old.id)
+    }
+    override fun close() = database.close()
+
+    companion object {
+        fun open(context: Context, authorizedOwner: String): WardrobeRepository =
+            WardrobeRepository(WardrobeDatabase.open(context, WardrobeRules.id(authorizedOwner)), authorizedOwner)
+    }
+}
