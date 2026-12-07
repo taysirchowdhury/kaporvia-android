@@ -333,4 +333,35 @@ class WardrobeSyncTest {
             assertNotNull(dao.pendingRecord(owner,"outfit_item",link.id))
         } finally { repo.close() }
     }
+    @Test fun outfitFeedbackRoundTripClearAndConflict()=runBlocking {
+        val owner=id(); val remote=Remote(owner); val database=db(); val second=db()
+        val repo=WardrobeRepository(database,owner); val dao=database.wardrobeDao()
+        try {
+            val cat=repo.createCategory("Tops","top"); val item=repo.createItem(ClothingDraft(cat.id,"Shirt"))
+            val outfit=repo.saveOutfit(null,OutfitRules.add(OutfitDraft("Look"),item.id))
+            val sync=WardrobeSync(remote,database,owner)
+            assertTrue(sync.run())
+            val old=dao.findOutfit(owner,outfit.id)!!
+            repo.saveOutfitFeedback(old,OutfitFeedback(4,"Great for work"))
+            assertTrue(sync.run()); assertEquals(0,repo.pendingCount.first())
+            val row=remote.tables.getValue("outfits").getValue(outfit.id)
+            assertEquals(4,row.getInt("rating")); assertEquals("Great for work",row.getString("notes"))
+            assertTrue(WardrobeSync(remote,second,owner).run())
+            val pulled=second.wardrobeDao().findOutfit(owner,outfit.id)!!
+            assertEquals(4,pulled.rating); assertEquals("Great for work",pulled.notes)
+            repo.saveOutfitFeedback(dao.findOutfit(owner,outfit.id)!!,OutfitFeedback())
+            assertTrue(sync.run()); assertTrue(remote.tables.getValue("outfits").getValue(outfit.id).isNull("rating"))
+            assertTrue(remote.tables.getValue("outfits").getValue(outfit.id).isNull("notes"))
+            assertTrue(WardrobeSync(remote,second,owner).run())
+            assertNull(second.wardrobeDao().findOutfit(owner,outfit.id)?.rating)
+            assertNull(second.wardrobeDao().findOutfit(owner,outfit.id)?.notes)
+            val current=dao.findOutfit(owner,outfit.id)!!
+            repo.saveOutfitFeedback(current,OutfitFeedback(5,"Local"))
+            remote.tables.getValue("outfits").getValue(outfit.id).put("rating",2).put("revision",current.serverRevision!!+1)
+            assertFalse(sync.run())
+            assertEquals(5,dao.findOutfit(owner,outfit.id)?.rating)
+            assertNotNull(dao.pendingRecord(owner,"outfit",outfit.id))
+            assertEquals(1,dao.activeOutfitItems(owner,outfit.id).size)
+        } finally { repo.close(); second.close() }
+    }
 }

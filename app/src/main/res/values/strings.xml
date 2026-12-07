@@ -245,7 +245,7 @@
     <string name="recommend_draft_title">Suggested outfit</string>
     <string name="library_title">Saved outfits</string>
     <string name="library_close">Close</string>
-    <string name="library_search">Search outfits or clothing</string>
+    <string name="library_search">Search outfits, clothing or notes</string>
     <string name="library_sort">Sort by</string>
     <string name="library_name_asc">Name (A–Z)</string>
     <string name="library_name_desc">Name (Z–A)</string>
@@ -261,4 +261,16 @@
     <string name="library_copy_suffix">(copy)</string>
     <string name="library_delete_body">Remove this saved outfit? Your clothing will stay in your wardrobe. If this outfit is open in Studio, its draft will be cleared.</string>
     <string name="library_no_pieces">This outfit has no available clothing to duplicate.</string>
+    <string name="feedback_title">Ratings &amp; notes</string>
+    <string name="feedback_prompt">How did this outfit work for you?</string>
+    <string name="feedback_unrated">Not rated</string>
+    <string name="feedback_stars">★ %1$d / 5</string>
+    <string name="feedback_clear_rating">Clear rating</string>
+    <string name="feedback_notes">Personal styling notes</string>
+    <string name="feedback_hint">Optional. Up to 1,000 characters. Clear the text to remove your notes.</string>
+    <string name="feedback_invalid_notes">Enter notes with at most %1$d characters.</string>
+    <string name="feedback_save">Save feedback</string>
+    <string name="feedback_saved">Outfit feedback saved.</string>
+    <string name="feedback_high_only">Only outfits rated 4 or 5 stars</string>
+    <string name="feedback_highest">Highest rating</string>
 </resources>

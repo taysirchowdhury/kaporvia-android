@@ -154,16 +154,17 @@ internal class WardrobeRepository internal constructor(
         dao.upsertOutfitItem(link.copy(deletedAt=Instant.now().toString()))
         mark("outfit_item",link.id)
     }
-    private suspend fun checkOutfit(expected: OutfitSnapshot): OutfitEntity {
+    private suspend fun checkOutfit(expected: OutfitSnapshot, compositionOnly: Boolean = false): OutfitEntity {
         val old=dao.findOutfit(owner,WardrobeRules.id(expected.outfit.id))?.takeIf { it.deletedAt==null }
             ?: throw WardrobeFailure(WardrobeIssue.OUTFIT_MISSING)
-        if (!OutfitRules.sameContent(old,expected.outfit) || !OutfitRules.sameLinks(dao.activeOutfitItems(owner,old.id),expected.links))
+        if (!(if (compositionOnly) OutfitFeedbackRules.sameComposition(old,expected.outfit) else OutfitRules.sameContent(old,expected.outfit)) ||
+            !OutfitRules.sameLinks(dao.activeOutfitItems(owner,old.id),expected.links))
             throw WardrobeFailure(WardrobeIssue.STALE_OUTFIT)
         return old
     }
     suspend fun saveOutfit(expected: OutfitSnapshot?,draft: OutfitDraft): OutfitEntity = database.withTransaction {
         val d=OutfitRules.normalize(draft)
-        val old=expected?.let { checkOutfit(it) }
+        val old=expected?.let { checkOutfit(it,compositionOnly=true) }
         // Resolve owner-scoped active garments/categories inside the same write transaction.
         val slots=d.placements.associate { p -> p.itemId to category(item(p.itemId).categoryId).slotKind }
         val next=old?.copy(title=d.title) ?: OutfitEntity(owner,newId(),d.title)
@@ -188,6 +189,16 @@ internal class WardrobeRepository internal constructor(
             val updated=link.copy(canvasX=p.x,canvasY=p.y,canvasScale=p.scale,canvasRotation=p.rotation,canvasLayer=p.layer)
             if (updated!=previous) { dao.upsertOutfitItem(updated); mark("outfit_item",updated.id) }
         }
+        next
+    }
+    suspend fun saveOutfitFeedback(expected: OutfitEntity, feedback: OutfitFeedback): OutfitEntity = database.withTransaction {
+        val clean=OutfitFeedbackRules.normalize(feedback)
+        if(expected.userId!=owner) throw WardrobeFailure(WardrobeIssue.OUTFIT_MISSING)
+        val old=dao.findOutfit(owner,WardrobeRules.id(expected.id))?.takeIf { it.deletedAt==null }
+            ?: throw WardrobeFailure(WardrobeIssue.OUTFIT_MISSING)
+        if(!OutfitFeedbackRules.same(old,expected)) throw WardrobeFailure(WardrobeIssue.STALE_OUTFIT)
+        val next=old.copy(rating=clean.rating,notes=clean.notes)
+        if(next!=old) { dao.upsertOutfit(next); mark("outfit",next.id) }
         next
     }
     suspend fun deleteOutfit(expected: OutfitSnapshot): Unit = database.withTransaction {

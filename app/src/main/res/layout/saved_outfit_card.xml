@@ -3,4 +3,6 @@
     <com.kaporvia.android.wardrobe.OutfitCanvas android:id="@+id/library_preview" android:layout_width="match_parent" android:layout_height="wrap_content" android:importantForAccessibility="no" android:enabled="false"/>
     <TextView android:id="@+id/library_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:fontFamily="serif" android:textSize="20sp" android:textColor="@color/ink" android:maxLines="2" android:ellipsize="end"/>
     <TextView android:id="@+id/library_detail" android:layout_width="match_parent" android:layout_height="wrap_content" android:textAppearance="@style/Kaporvia.Body"/>
+    <TextView android:id="@+id/library_rating" android:layout_width="match_parent" android:layout_height="wrap_content" android:textAppearance="@style/Kaporvia.Body" android:textColor="@color/ink"/>
+    <TextView android:id="@+id/library_notes" android:layout_width="match_parent" android:layout_height="wrap_content" android:textAppearance="@style/Kaporvia.Body" android:maxLines="2" android:ellipsize="end" android:visibility="gone"/>
 </LinearLayout>

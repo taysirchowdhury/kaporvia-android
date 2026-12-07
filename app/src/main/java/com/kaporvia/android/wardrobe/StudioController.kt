@@ -233,11 +233,42 @@ internal class StudioController(private val activity: AppCompatActivity,private 
         dialog?.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT)
         next.render(model.state.value)
     }
+    private fun editFeedback(id:String,record:String) {
+        val expected=currentCard(id,record)?.snapshot?.outfit ?: return
+        val form=activity.layoutInflater.inflate(R.layout.dialog_outfit_feedback,null)
+        val stars=form.findViewById<android.widget.RatingBar>(R.id.feedback_rating)
+        val notes=form.findViewById<TextInputEditText>(R.id.feedback_notes)
+        val status=form.findViewById<TextView>(R.id.feedback_status)
+        fun updateRating() {
+            val value=stars.rating.toInt()
+            status.text=if(value==0) activity.getString(R.string.feedback_unrated) else activity.getString(R.string.feedback_stars,value)
+        }
+        stars.rating=(expected.rating ?: 0).toFloat()
+        notes.setText(expected.notes.orEmpty())
+        stars.setOnRatingBarChangeListener { _,_,_ -> updateRating() }
+        form.findViewById<View>(R.id.feedback_clear_rating).setOnClickListener { stars.rating=0f; updateRating() }
+        updateRating()
+        show(MaterialAlertDialogBuilder(activity).setTitle(R.string.feedback_title).setView(form)
+            .setNegativeButton(R.string.cancel,null).setPositiveButton(R.string.feedback_save,null))
+        val editor=dialog ?: return
+        editor.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+            if(currentCard(id,record)==null) { editor.dismiss(); message(R.string.studio_missing); return@setOnClickListener }
+            val feedback=try {
+                OutfitFeedbackRules.normalize(OutfitFeedback(stars.rating.toInt().takeIf { it>0 },notes.text?.toString()))
+            } catch (_:WardrobeFailure) {
+                notes.error=activity.getString(R.string.feedback_invalid_notes,OutfitFeedbackRules.MAX_NOTES)
+                return@setOnClickListener
+            }
+            editor.dismiss()
+            model.saveOutfitFeedback(id,expected,feedback) { result(it,R.string.feedback_saved) }
+        }
+    }
     private fun libraryActions(id:String,record:String) {
         val card=currentCard(id,record) ?: return
         show(MaterialAlertDialogBuilder(activity).setTitle(card.draft.title)
-            .setItems(intArrayOf(R.string.library_edit,R.string.library_duplicate,R.string.studio_delete).map { activity.getString(it) }.toTypedArray()) { _,which ->
-                if(which==2) {
+            .setItems(intArrayOf(R.string.library_edit,R.string.library_duplicate,R.string.feedback_title,R.string.studio_delete).map { activity.getString(it) }.toTypedArray()) { _,which ->
+                if(which==2) editFeedback(id,record)
+                else if(which==3) {
                     show(MaterialAlertDialogBuilder(activity).setTitle(R.string.studio_delete)
                         .setMessage(R.string.library_delete_body).setNegativeButton(R.string.cancel,null)
                         .setPositiveButton(R.string.wardrobe_delete) { _,_ ->

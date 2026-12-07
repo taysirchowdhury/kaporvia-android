@@ -5,6 +5,7 @@
     </com.google.android.material.textfield.TextInputLayout>
     <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/library_sort" android:textAppearance="@style/Kaporvia.Body" android:labelFor="@+id/library_sort"/>
     <Spinner android:id="@id/library_sort" android:layout_width="match_parent" android:layout_height="48dp"/>
+    <CheckBox android:id="@+id/library_high_rated" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:text="@string/feedback_high_only"/>
     <TextView android:id="@+id/library_count" android:layout_width="match_parent" android:layout_height="wrap_content" android:textAppearance="@style/Kaporvia.Body" android:accessibilityLiveRegion="polite"/>
     <TextView android:id="@+id/library_empty" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:padding="24dp" android:textAppearance="@style/Kaporvia.Body" android:visibility="gone"/>
     <androidx.recyclerview.widget.RecyclerView android:id="@+id/library_list" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:clipToPadding="false" android:paddingBottom="8dp"/>

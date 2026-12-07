@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.CheckBox
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Spinner
@@ -29,6 +30,7 @@ internal class OutfitLibrary(private val activity: AppCompatActivity, val view: 
     private val photos=PhotoFiles(activity)
     private val search=view.findViewById<TextInputEditText>(R.id.library_search)
     private val sort=view.findViewById<Spinner>(R.id.library_sort)
+    private val highRated=view.findViewById<CheckBox>(R.id.library_high_rated)
     private val count=view.findViewById<TextView>(R.id.library_count)
     private val empty=view.findViewById<TextView>(R.id.library_empty)
     private val list=view.findViewById<RecyclerView>(R.id.library_list)
@@ -38,12 +40,13 @@ internal class OutfitLibrary(private val activity: AppCompatActivity, val view: 
         list.layoutManager=GridLayoutManager(activity,if(activity.resources.configuration.screenWidthDp>=600) 3 else 2)
         list.adapter=adapter
         sort.adapter=ArrayAdapter(activity,android.R.layout.simple_spinner_dropdown_item,listOf(
-            R.string.library_name_asc,R.string.library_name_desc,R.string.library_most,R.string.library_fewest).map { activity.getString(it) })
+            R.string.library_name_asc,R.string.library_name_desc,R.string.library_most,R.string.library_fewest,R.string.feedback_highest).map { activity.getString(it) })
         sort.onItemSelectedListener=object: AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?,selected: View?,position: Int,id: Long) { refresh() }
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
         }
         search.doAfterTextChanged { refresh() }
+        highRated.setOnCheckedChangeListener { _,_ -> refresh() }
     }
     fun render(next: WardrobeState) {
         if(next.owner!=owner) { data=null; adapter.submitList(emptyList()); return }
@@ -52,7 +55,7 @@ internal class OutfitLibrary(private val activity: AppCompatActivity, val view: 
     private fun refresh() {
         val current=data ?: return
         val cards=OutfitLibraryRules.cards(owner,current.outfits,current.outfitItems,current.items,search.text?.toString().orEmpty(),
-            OutfitLibrarySort.entries.getOrElse(sort.selectedItemPosition) { OutfitLibrarySort.NAME_ASC })
+            OutfitLibrarySort.entries.getOrElse(sort.selectedItemPosition) { OutfitLibrarySort.NAME_ASC }, highRated.isChecked)
         val total=current.outfits.count { it.userId==owner && it.deletedAt==null }
         count.text=activity.getString(R.string.library_count,cards.size,total)
         empty.isVisible=cards.isEmpty()
@@ -72,6 +75,8 @@ private class LibraryAdapter(private val scope: CoroutineScope,private val files
         val preview=v.findViewById<OutfitCanvas>(R.id.library_preview)
         val title=v.findViewById<TextView>(R.id.library_title)
         val detail=v.findViewById<TextView>(R.id.library_detail)
+        val rating=v.findViewById<TextView>(R.id.library_rating)
+        val notes=v.findViewById<TextView>(R.id.library_notes)
         var load:Job?=null
         fun clear() { load?.cancel(); load=null; preview.display(OutfitDraft(),emptyMap(),emptyMap(),null) }
     }
@@ -82,9 +87,14 @@ private class LibraryAdapter(private val scope: CoroutineScope,private val files
         holder.clear()
         holder.title.text=card.draft.title
         holder.detail.text=holder.itemView.resources.getQuantityString(R.plurals.wardrobe_pieces,card.pieces.size,card.pieces.size)
+        val outfit=card.snapshot.outfit
+        holder.rating.text=outfit.rating?.let { holder.itemView.context.getString(R.string.feedback_stars,it) }
+            ?: holder.itemView.context.getString(R.string.feedback_unrated)
+        holder.notes.text=outfit.notes.orEmpty()
+        holder.notes.isVisible=!outfit.notes.isNullOrBlank()
         holder.preview.isEnabled=false
         holder.preview.display(card.draft,items,emptyMap(),null)
-        holder.itemView.contentDescription=holder.itemView.context.getString(R.string.library_card_a11y,card.draft.title,holder.detail.text)
+        holder.itemView.contentDescription=holder.itemView.context.getString(R.string.library_card_a11y,card.draft.title,holder.detail.text) + ", " + holder.rating.text
         holder.itemView.setOnClickListener { choose(card.snapshot.outfit.id) }
         holder.load=scope.launch {
             val loaded=withContext(Dispatchers.IO) {
