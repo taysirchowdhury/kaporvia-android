@@ -13,7 +13,10 @@
         <TextView android:id="@+id/offline_notice" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/offline_notice" android:textAppearance="@style/Kaporvia.Body" android:background="@drawable/surface_panel" android:paddingHorizontal="12dp" android:paddingVertical="6dp" android:visibility="gone" android:accessibilityLiveRegion="polite"/>
         <com.google.android.material.button.MaterialButton android:id="@+id/reconnect_account" style="@style/Widget.Kaporvia.Link" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/reconnect_account" android:visibility="gone"/>
     </LinearLayout>
-    <com.google.android.material.button.MaterialButton android:id="@+id/open_collections" style="@style/Widget.Kaporvia.Secondary" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/collection_title"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <com.google.android.material.button.MaterialButton android:id="@+id/open_collections" style="@style/Widget.Kaporvia.Secondary" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:layout_marginEnd="4dp" android:text="@string/collection_title"/>
+        <com.google.android.material.button.MaterialButton android:id="@+id/open_studio" style="@style/Widget.Kaporvia.Secondary" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:layout_marginStart="4dp" android:text="@string/studio_title"/>
+    </LinearLayout>
     <TextView android:id="@+id/wardrobe_sync_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:textAppearance="@style/Kaporvia.Body" android:accessibilityLiveRegion="polite" android:paddingBottom="8dp"/>
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
         <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Kaporvia.Field" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:hint="@string/wardrobe_search_hint" app:endIconMode="clear_text">

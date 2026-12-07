@@ -19,6 +19,8 @@ internal class WardrobeRepository internal constructor(
     val items = dao.observeItems(owner)
     val collections = dao.observeCollections(owner)
     val memberships = dao.observeMemberships(owner)
+    val outfits = dao.observeOutfits(owner)
+    val outfitItems = dao.observeOutfitItems(owner)
     val pendingCount = dao.observePendingCount(owner)
 
     private fun newId() = UUID.randomUUID().toString()
@@ -110,6 +112,7 @@ internal class WardrobeRepository internal constructor(
         mark("item", old.id)
         // Keep the garment tombstone and archive its active collection links atomically.
         for (link in dao.membershipsOfItem(owner, old.id)) archiveLink(link)
+        for (link in dao.outfitsOfItem(owner,old.id)) archiveOutfitLink(link)
     }
     private suspend fun archiveLink(link: CollectionItemEntity) {
         dao.upsertMembership(link.copy(deletedAt = Instant.now().toString()))
@@ -146,6 +149,52 @@ internal class WardrobeRepository internal constructor(
         for (link in dao.activeMemberships(owner, old.id)) archiveLink(link)
         dao.upsertCollection(old.copy(deletedAt = Instant.now().toString()))
         mark("collection", old.id)
+    }
+    private suspend fun archiveOutfitLink(link: OutfitItemEntity) {
+        dao.upsertOutfitItem(link.copy(deletedAt=Instant.now().toString()))
+        mark("outfit_item",link.id)
+    }
+    private suspend fun checkOutfit(expected: OutfitSnapshot): OutfitEntity {
+        val old=dao.findOutfit(owner,WardrobeRules.id(expected.outfit.id))?.takeIf { it.deletedAt==null }
+            ?: throw WardrobeFailure(WardrobeIssue.OUTFIT_MISSING)
+        if (!OutfitRules.sameContent(old,expected.outfit) || !OutfitRules.sameLinks(dao.activeOutfitItems(owner,old.id),expected.links))
+            throw WardrobeFailure(WardrobeIssue.STALE_OUTFIT)
+        return old
+    }
+    suspend fun saveOutfit(expected: OutfitSnapshot?,draft: OutfitDraft): OutfitEntity = database.withTransaction {
+        val d=OutfitRules.normalize(draft)
+        val old=expected?.let { checkOutfit(it) }
+        // Resolve owner-scoped active garments/categories inside the same write transaction.
+        val slots=d.placements.associate { p -> p.itemId to category(item(p.itemId).categoryId).slotKind }
+        val next=old?.copy(title=d.title) ?: OutfitEntity(owner,newId(),d.title)
+        if (next!=old) { dao.upsertOutfit(next); mark("outfit",next.id) }
+        val existing=dao.activeOutfitItems(owner,next.id)
+        val ids=d.placements.map { it.itemId }.toSet()
+        for (link in existing) if (link.clothingItemId !in ids) archiveOutfitLink(link)
+        val retained=existing.filter { it.clothingItemId in ids }
+        val byItem=retained.associateBy { it.clothingItemId }
+        val used=retained.groupBy { it.slot }.mapValues { (_,links) -> links.map { it.slotPosition }.toMutableSet() }.toMutableMap()
+        for (p in d.placements) {
+            val previous=byItem[p.itemId]
+            // Do not repurpose an existing slot position when rearranging layers. This avoids
+            // transient unique-index collisions when server updates arrive separately.
+            val link=previous ?: run {
+                val slot=slots.getValue(p.itemId)
+                val positions=used.getOrPut(slot) { mutableSetOf() }
+                val position=(0..32767).firstOrNull { it !in positions } ?: throw WardrobeFailure(WardrobeIssue.INVALID_OUTFIT)
+                positions.add(position)
+                OutfitItemEntity(owner,newId(),next.id,p.itemId,slot,position)
+            }
+            val updated=link.copy(canvasX=p.x,canvasY=p.y,canvasScale=p.scale,canvasRotation=p.rotation,canvasLayer=p.layer)
+            if (updated!=previous) { dao.upsertOutfitItem(updated); mark("outfit_item",updated.id) }
+        }
+        next
+    }
+    suspend fun deleteOutfit(expected: OutfitSnapshot): Unit = database.withTransaction {
+        val old=checkOutfit(expected)
+        for (link in dao.activeOutfitItems(owner,old.id)) archiveOutfitLink(link)
+        dao.upsertOutfit(old.copy(deletedAt=Instant.now().toString()))
+        mark("outfit",old.id)
     }
     override fun close() = database.close()
 

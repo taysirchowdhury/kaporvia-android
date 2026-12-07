@@ -63,6 +63,11 @@ class WardrobeSyncTest {
                 copy(previous).apply { input.keys().forEach { key -> put(key, input.get(key)) } }
                     .put("revision", previous.getInt("revision") + 1)
             }
+            if (table=="outfit_items" && row.isNull("deleted_at")) {
+                require(rows.values.none { old -> old.getString("id")!=row.getString("id") && old.isNull("deleted_at") &&
+                    old.getString("outfit_id")==row.getString("outfit_id") && (old.getString("clothing_item_id")==row.getString("clothing_item_id") ||
+                        (old.getString("slot")==row.getString("slot") && old.getInt("slot_position")==row.getInt("slot_position"))) })
+            }
             row.put("updated_at", "2026-01-01T00:00:00+00:00")
             rows[row.getString("id")] = row
             writes++
@@ -278,5 +283,54 @@ class WardrobeSyncTest {
             assertTrue(second.wardrobeDao().observeCollections(owner).first().isEmpty())
             assertEquals(item.id,second.wardrobeDao().observeItems(owner).first().single().id)
         } finally { repo.close(); second.close() }
+    }
+    @Test fun outfitCanvasSyncRoundTripAndMembershipTombstones()=runBlocking {
+        val owner=id(); val remote=Remote(owner); val database=db(); val second=db()
+        val repo=WardrobeRepository(database,owner); val dao=database.wardrobeDao()
+        try {
+            val cat=repo.createCategory("Tops","top")
+            val a=repo.createItem(ClothingDraft(cat.id,"Shirt")); val b=repo.createItem(ClothingDraft(cat.id,"Coat")); val c=repo.createItem(ClothingDraft(cat.id,"Sweater"))
+            val draft=OutfitDraft("Look",listOf(OutfitPlacement(a.id,0.12345678,0.4,1.234567,15.555,0),OutfitPlacement(b.id,0.6,0.7,0.9,-45.0,1)))
+            val outfit=repo.saveOutfit(null,draft)
+            val sync=WardrobeSync(remote,database,owner)
+            assertTrue(sync.run()); assertEquals(0,repo.pendingCount.first())
+            assertTrue(WardrobeSync(remote,second,owner).run())
+            val secondDao=second.wardrobeDao()
+            val pulled=OutfitSnapshot(secondDao.findOutfit(owner,outfit.id)!!,secondDao.activeOutfitItems(owner,outfit.id))
+            assertEquals(OutfitRules.normalize(draft),OutfitRules.open(pulled,listOf(a,b,c)))
+            val old=OutfitSnapshot(dao.findOutfit(owner,outfit.id)!!,dao.activeOutfitItems(owner,outfit.id))
+            val removed=old.links.single { it.clothingItemId==a.id }
+            val replacement=OutfitRules.add(OutfitDraft("Edit",listOf(OutfitPlacement(b.id,0.7,0.7,1.5,30.0,0))),c.id)
+            repo.saveOutfit(old,replacement)
+            assertTrue(sync.run()); assertEquals(0,repo.pendingCount.first())
+            assertFalse(remote.tables.getValue("outfit_items").getValue(removed.id).isNull("deleted_at"))
+            assertTrue(WardrobeSync(remote,second,owner).run())
+            assertEquals(OutfitRules.normalize(replacement),OutfitRules.open(OutfitSnapshot(secondDao.findOutfit(owner,outfit.id)!!,secondDao.activeOutfitItems(owner,outfit.id)),listOf(a,b,c)))
+            repo.deleteOutfit(OutfitSnapshot(dao.findOutfit(owner,outfit.id)!!,dao.activeOutfitItems(owner,outfit.id)))
+            assertTrue(sync.run()); assertFalse(remote.tables.getValue("outfits").getValue(outfit.id).isNull("deleted_at"))
+            assertTrue(WardrobeSync(remote,second,owner).run()); assertTrue(secondDao.observeOutfits(owner).first().isEmpty())
+            assertEquals(3,secondDao.observeItems(owner).first().size)
+        } finally { repo.close(); second.close() }
+    }
+    @Test fun outfitLostResponseAndRevisionConflictPreserveLocalDraft()=runBlocking {
+        val owner=id(); val remote=Remote(owner); val database=db(); val repo=WardrobeRepository(database,owner); val dao=database.wardrobeDao()
+        try {
+            val cat=repo.createCategory("Tops","top"); val item=repo.createItem(ClothingDraft(cat.id,"Shirt"))
+            val sync=WardrobeSync(remote,database,owner); assertTrue(sync.run())
+            val draft=OutfitRules.add(OutfitDraft("Look"),item.id); val outfit=repo.saveOutfit(null,draft)
+            remote.afterWrite={ table,_ -> if(table=="outfit_items") remote.loseResponse=true }
+            try { sync.run(); fail("Expected response loss") } catch (_:SocketTimeoutException) { }
+            remote.afterWrite=null
+            assertTrue(sync.run()); assertEquals(1,remote.tables.getValue("outfit_items").size); assertEquals(0,repo.pendingCount.first())
+            val old=OutfitSnapshot(dao.findOutfit(owner,outfit.id)!!,dao.activeOutfitItems(owner,outfit.id))
+            val link=old.links.single()
+            val changed=draft.copy(placements=draft.placements.map { it.copy(x=0.8) })
+            repo.saveOutfit(old,changed)
+            remote.tables.getValue("outfit_items").getValue(link.id).put("canvas_x",0.1).put("revision",2)
+            assertFalse(sync.run())
+            assertEquals(0.8,requireNotNull(dao.findOutfitItem(owner,link.id)?.canvasX),0.0)
+            assertEquals(0.1,remote.tables.getValue("outfit_items").getValue(link.id).getDouble("canvas_x"),0.0)
+            assertNotNull(dao.pendingRecord(owner,"outfit_item",link.id))
+        } finally { repo.close() }
     }
 }

@@ -9,8 +9,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import java.util.UUID
 
 @Database(
-    entities = [ClothingCategoryEntity::class, ClothingItemEntity::class, PendingMutation::class, CollectionEntity::class, CollectionItemEntity::class],
-    version = 3,
+    entities = [ClothingCategoryEntity::class, ClothingItemEntity::class, PendingMutation::class, CollectionEntity::class, CollectionItemEntity::class, OutfitEntity::class, OutfitItemEntity::class],
+    version = 4,
     exportSchema = true
 )
 internal abstract class WardrobeDatabase : RoomDatabase() {
@@ -36,6 +36,15 @@ internal abstract class WardrobeDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `outfits` (`userId` TEXT NOT NULL, `id` TEXT NOT NULL, `title` TEXT NOT NULL, `occasion` TEXT, `rating` INTEGER, `notes` TEXT, `serverRevision` INTEGER, `serverCreatedAt` TEXT, `serverUpdatedAt` TEXT, `deletedAt` TEXT, PRIMARY KEY(`userId`, `id`))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `outfit_items` (`userId` TEXT NOT NULL, `id` TEXT NOT NULL, `outfitId` TEXT NOT NULL, `clothingItemId` TEXT NOT NULL, `slot` TEXT NOT NULL, `slotPosition` INTEGER NOT NULL, `canvasX` REAL, `canvasY` REAL, `canvasScale` REAL, `canvasRotation` REAL, `canvasLayer` INTEGER, `serverRevision` INTEGER, `serverCreatedAt` TEXT, `serverUpdatedAt` TEXT, `deletedAt` TEXT, PRIMARY KEY(`userId`, `id`), FOREIGN KEY(`userId`, `outfitId`) REFERENCES `outfits`(`userId`, `id`) ON UPDATE NO ACTION ON DELETE NO ACTION, FOREIGN KEY(`userId`, `clothingItemId`) REFERENCES `clothing_items`(`userId`, `id`) ON UPDATE NO ACTION ON DELETE NO ACTION)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_outfit_items_userId_outfitId` ON `outfit_items` (`userId`, `outfitId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_outfit_items_userId_clothingItemId` ON `outfit_items` (`userId`, `clothingItemId`)")
+            }
+        }
+
         // Caller must supply the authenticated account ID, and own/close the instance.
         // No destructive migration fallback: preserve users' data when upgrading.
         internal fun databaseName(ownerId: String): String {
@@ -49,6 +58,6 @@ internal abstract class WardrobeDatabase : RoomDatabase() {
                 context.applicationContext,
                 WardrobeDatabase::class.java,
                 databaseName(ownerId)
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).enableMultiInstanceInvalidation().build()
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).enableMultiInstanceInvalidation().build()
     }
 }

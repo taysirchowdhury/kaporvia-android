@@ -25,7 +25,10 @@ internal data class WardrobeState(
     val error: Int? = null,
     val filter: WardrobeFilter = WardrobeFilter(),
     val collections: List<CollectionEntity> = emptyList(),
-    val memberships: List<CollectionItemEntity> = emptyList()
+    val memberships: List<CollectionItemEntity> = emptyList(),
+    val outfits: List<OutfitEntity> = emptyList(),
+    val outfitItems: List<OutfitItemEntity> = emptyList(),
+    val studio: StudioState = StudioState()
 )
 
 internal class WardrobeViewModel(app: Application) : AndroidViewModel(app) {
@@ -55,10 +58,13 @@ internal class WardrobeViewModel(app: Application) : AndroidViewModel(app) {
                     val wardrobeData = combine(repository.items, repository.categories, repository.pendingCount, workInfo) { items, categories, pending, work ->
                         WardrobeState(owner, false, items, categories, pending, work)
                     }
-                    combine(wardrobeData, repository.collections, repository.memberships) { data, collections, memberships ->
+                    val collectionData = combine(wardrobeData, repository.collections, repository.memberships) { data, collections, memberships ->
                         data.copy(collections = collections, memberships = memberships)
+                    }
+                    combine(collectionData, repository.outfits, repository.outfitItems) { data, outfits, links ->
+                        data.copy(outfits = outfits, outfitItems = links)
                     }.collect { next ->
-                        mutable.update { old -> if (old.owner == owner) next.copy(busy = old.busy, error = old.error, filter = old.filter) else old }
+                        mutable.update { old -> if (old.owner == owner) next.copy(busy = old.busy, error = old.error, filter = old.filter, studio = old.studio) else old }
                     }
                 } finally { repository.close() }
                 }
@@ -89,6 +95,9 @@ internal class WardrobeViewModel(app: Application) : AndroidViewModel(app) {
             WardrobeIssue.DUPLICATE_COLLECTION -> R.string.collection_duplicate
             WardrobeIssue.COLLECTION_MISSING -> R.string.collection_missing
             WardrobeIssue.STALE_COLLECTION -> R.string.collection_stale
+            WardrobeIssue.INVALID_OUTFIT -> R.string.studio_invalid
+            WardrobeIssue.OUTFIT_MISSING -> R.string.studio_missing
+            WardrobeIssue.STALE_OUTFIT -> R.string.studio_stale
             else -> R.string.wardrobe_invalid_field
         }
         else -> R.string.generic_error
@@ -129,5 +138,27 @@ internal class WardrobeViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteCollection(owner: String, expected: CollectionSnapshot, result: (Int?) -> Unit) = mutate(owner, { repo ->
         repo.deleteCollection(expected)
     }, result)
+    fun editStudio(owner: String, change: (StudioState) -> StudioState) {
+        mutable.update { if (it.owner==owner && !it.busy && !it.loading) it.copy(studio=change(it.studio)) else it }
+    }
+    fun openStudio(owner: String, snapshot: OutfitSnapshot?) {
+        mutable.update { data ->
+            if (data.owner!=owner || data.busy || data.loading || (snapshot!=null && snapshot.outfit.userId!=owner)) data
+            else data.copy(studio=if (snapshot==null) StudioState() else StudioState(OutfitRules.open(snapshot,data.items),snapshot))
+        }
+    }
+    fun saveStudio(owner: String,result: (Int?) -> Unit) {
+        val studio=mutable.value.studio
+        mutate(owner,{ repo -> repo.saveOutfit(studio.expected,studio.draft) }) { failure ->
+            if (failure==null) openStudio(owner,null)
+            result(failure)
+        }
+    }
+    fun deleteStudio(owner: String,expected: OutfitSnapshot,result: (Int?) -> Unit) {
+        mutate(owner,{ repo -> repo.deleteOutfit(expected) }) { failure ->
+            if (failure==null) openStudio(owner,null)
+            result(failure)
+        }
+    }
     fun delete(owner: String, item: ClothingItemEntity, result: (Int?) -> Unit) = mutate(owner, { repo -> repo.deleteItem(item.id, item) }, result)
 }

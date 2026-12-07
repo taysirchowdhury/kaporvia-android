@@ -43,6 +43,7 @@ class MainActivity : AppCompatActivity() {
     private val wardrobe: WardrobeViewModel by viewModels()
     private var wardrobeAdapter: WardrobeAdapter? = null
     private var collectionAdapter: CollectionAdapter? = null
+    private var studioController: StudioController? = null
     private var chipKey: List<Any?> = emptyList()
     private val photos by lazy { com.kaporvia.android.data.photo.PhotoFiles(this) }
     private lateinit var wardrobeDialogs: WardrobeDialogs
@@ -73,11 +74,11 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 val state = model.state.value
-                if (state.busy) return
+                if (state.busy || wardrobe.state.value.busy) return
                 when (state.screen) {
                     Screen.LOGIN, Screen.REGISTER -> model.navigate(Screen.WELCOME)
                     Screen.PROFILE -> model.navigate(Screen.ACCOUNT)
-                    Screen.ACCOUNT, Screen.COLLECTIONS -> model.navigate(Screen.HOME)
+                    Screen.ACCOUNT, Screen.COLLECTIONS, Screen.STUDIO -> model.navigate(Screen.HOME)
                     else -> finish()
                 }
             }
@@ -95,6 +96,7 @@ class MainActivity : AppCompatActivity() {
     }
     override fun onDestroy() {
         if (::wardrobeDialogs.isInitialized) wardrobeDialogs.dismiss()
+        studioController?.close()
         super.onDestroy()
     }
     private fun chooseAppearance() {
@@ -125,6 +127,8 @@ class MainActivity : AppCompatActivity() {
             wardrobeDialogs.dismiss()
             wardrobeAdapter = null
             collectionAdapter = null
+            studioController?.close()
+            studioController = null
             chipKey = emptyList()
             hideKeyboard()
             val layout = when (state.screen) {
@@ -133,6 +137,7 @@ class MainActivity : AppCompatActivity() {
                 Screen.LOGIN, Screen.REGISTER -> R.layout.screen_auth
                 Screen.HOME -> R.layout.screen_home
                 Screen.COLLECTIONS -> R.layout.screen_collections
+                Screen.STUDIO -> R.layout.screen_studio
                 Screen.ACCOUNT -> R.layout.screen_account
                 Screen.PROFILE -> R.layout.screen_profile
                 Screen.RESTORE -> R.layout.screen_restore
@@ -162,7 +167,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.wardrobe_nav).isVisible = showNav
         findViewById<View>(R.id.nav_wardrobe).isSelected = state.screen == Screen.HOME
         findViewById<View>(R.id.nav_account).isSelected = state.screen == Screen.ACCOUNT
-        if (showNav) {
+        if (showNav || state.screen == Screen.STUDIO) {
             val offline = state.account?.offline == true
             host.findViewById<View>(R.id.offline_notice).isVisible = offline
             host.findViewById<View>(R.id.reconnect_account).isVisible = offline
@@ -192,6 +197,13 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.nav_add).isEnabled = enabled
         findViewById<View>(R.id.nav_wardrobe).isEnabled = !auth.busy && !data.busy
         findViewById<View>(R.id.nav_account).isEnabled = !auth.busy && !data.busy
+        if (rendered == Screen.STUDIO && auth.screen == Screen.STUDIO) {
+            studioController?.render(data,enabled,matching)
+            host.findViewById<View>(R.id.studio_back).isEnabled = !auth.busy && !data.busy
+            host.findViewById<View>(R.id.sync_now).isEnabled = matching && !auth.busy && !data.busy
+            renderSyncStatus(data,!matching || data.loading)
+            return
+        }
         if (rendered == Screen.COLLECTIONS && auth.screen == Screen.COLLECTIONS) {
             val owner = data.owner
             val cards = if (owner != null && owner == auth.account?.userId) com.kaporvia.android.data.CollectionRules.cards(owner,data.collections,data.memberships,data.items) else emptyList()
@@ -208,6 +220,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (rendered != Screen.HOME || auth.screen != Screen.HOME) return
         host.findViewById<View>(R.id.open_collections).isEnabled = enabled
+        host.findViewById<View>(R.id.open_studio).isEnabled = enabled
         val allItems = if (matching) data.items else emptyList()
         val filter = if (matching) data.filter else WardrobeFilter()
         val categories = if (matching) data.categories else emptyList()
@@ -323,6 +336,7 @@ class MainActivity : AppCompatActivity() {
                 click(R.id.clear_wardrobe_filters) { wardrobe.state.value.owner?.let { owner -> wardrobe.filter(owner) { WardrobeFilter() } } }
                 click(R.id.wardrobe_empty_add) { openClothing(null) }
                 click(R.id.open_collections) { model.navigate(Screen.COLLECTIONS) }
+                click(R.id.open_studio) { model.navigate(Screen.STUDIO) }
                 click(R.id.new_category) {
                     val owner = model.state.value.account?.userId
                     if (owner != null && wardrobe.state.value.owner == owner && !wardrobe.state.value.busy)
@@ -339,6 +353,12 @@ class MainActivity : AppCompatActivity() {
                 }
                 click(R.id.collection_back) { model.navigate(Screen.HOME) }
                 click(R.id.collection_new) { openCollection(null) }
+                click(R.id.sync_now) { model.state.value.account?.userId?.let { wardrobe.sync(it) } }
+                click(R.id.reconnect_account) { model.restore() }
+            }
+            Screen.STUDIO -> {
+                studioController = StudioController(this,host,wardrobe,lifecycleScope) { model.restore() }
+                click(R.id.studio_back) { model.navigate(Screen.HOME) }
                 click(R.id.sync_now) { model.state.value.account?.userId?.let { wardrobe.sync(it) } }
                 click(R.id.reconnect_account) { model.restore() }
             }

@@ -1,0 +1,59 @@
+# F05 — Interactive Outfit Studio: manual acceptance
+
+**Run only after the terminal build succeeds.** Tests use deliberately named QA clothing, not real wardrobe records. No Supabase configuration changes are required. Do not clear app data or manually edit cloud rows to simulate a successful test. Save screenshots of defects and representative successful canvas states. All manual outcomes remain unverified until run.
+
+## 1. Prepare and verify migration
+
+1. Start only `Kaporvia_Test` in Android Studio Device Manager. Confirm Android has finished booting.
+2. From the extracted F05 package directory, run `Verify-F01-F05-Runtime.ps1` with your existing project root, JDK and Android SDK. It executes the 25 unit tests, all 30 instrumentation tests, Lint and APK installation. If a check fails, stop and retain the output. The test total is 55; the script fails on skipped or failed tests.
+3. Sign in to the original account if necessary. Confirm previously existing clothing, photos, categories and collections survived the upgrade to Room 4. Do not uninstall or clear app data. Open Collections and return to Wardrobe.
+4. Follow `docs/F02_PHOTOGRAPHY_ACCEPTANCE.md`, then `docs/F03_CATEGORY_SEARCH_ACCEPTANCE.md`, then `docs/F04_COLLECTIONS_ACCEPTANCE.md` for deferred acceptance. Use the actual controls in the current application and record if an automatic sync needed the manual Sync now button. Delete QA items only when no later test relies on them.
+
+## 2. Prepare a small real wardrobe for F05
+
+1. From Wardrobe, press Categories and create QA-F05 Tops (slot Top), QA-F05 Bottoms (slot Bottom), QA-F05 Shoes (slot Footwear), if they do not already exist.
+2. Press + and create `QA-F05 Shirt` in Tops, color Blue, occasion Casual; choose a real shirt photo from Gallery. Save. If the photo is missing, first resolve F02's manual acceptance problem.
+3. Create `QA-F05 Trousers` in Bottoms with a different real photo and `QA-F05 Shoes` in Shoes with a third photograph. Add `QA-F05 Jacket` in Tops with no photo to test the text fallback. Confirm all four appear in the wardrobe and the clothing count increases by four.
+4. Let online synchronization finish. On the laptop open Supabase Table Editor > clothing_items, find the four QA records, record their UUIDs. Confirm the three photo paths refer to existing private JPEG objects. Ensure the app reports No pending changes.
+
+## 3. Create an outfit and exercise every canvas tool
+
+1. Tap Outfit Studio on the Wardrobe screen. The new screen should contain New outfit, Open outfit, outfit name, canvas, Add pieces, Select piece, transform controls, and Save outfit. Scroll to see the controls below the canvas. New users see an empty canvas, not fake clothes.
+2. Enter `QA-F05 Casual Look` as the outfit name. Tap Add pieces. The chooser should show only active garments in your account, using their actual thumbnails when locally available. Select QA-F05 Shirt. The item appears on the canvas and is selected with an outline. The piece count is 1.
+3. Tap Add pieces again, select Trousers; then add Shoes. Expect 3 pieces, different initial positions. Reopen Add pieces: the three already included garments should not be selectable. Cancel.
+4. Tap the shirt on the canvas; selected label should be QA-F05 Shirt. Drag it from its current position towards the top-left of the square. Expect the shirt to follow the finger. Drag Trousers towards bottom-right. Drag across canvas boundaries: the center must remain within the canvas, and cropped edges must not crash the app.
+5. Select Shoes using Select piece. Tap Larger twice; observe enlargement. Tap Smaller; observe reduction. Tap Rotate right twice; observe 30-degree rotation relative to the initial zero. Tap Rotate left once; observe 15 degrees. Tap Left, Right, Up, Down and confirm the selected piece moves. (The arrow-word controls work even when photographs overlap.)
+6. Drag Shirt and Trousers to overlap. Select Shirt using Select piece. Tap Bring forward; observe the shirt above the next layer. Tap Send backward to return it. Confirm selecting by touch chooses the topmost visible garment in the overlap. Repeat after rotating one piece.
+7. Add QA-F05 Jacket (no photo). It should appear as a named placeholder, not an invented photo. Select it; press Remove piece. The jacket disappears from the composition but remains in the wardrobe. Count returns to three.
+8. Try Clear canvas, then Cancel in confirmation; all three pieces remain. Tap the Wardrobe/back button then reopen Outfit Studio. The in-memory draft is retained while the same account/session and ViewModel are alive. Press Save outfit. A saved confirmation should appear; the editor returns to an empty draft. Open outfit and select QA-F05 Casual Look. All three pieces, positions, sizes, rotations and stacking should match the saved canvas (allow imperceptible rounding to DB precision). Capture a screenshot.
+
+## 4. Verify Supabase data and revision guards
+
+1. On your laptop, open Supabase dashboard > Table Editor > outfits. Filter title to QA-F05 Casual Look. Verify exactly one active row, `user_id` equals your authenticated account UUID, `revision` is positive, `deleted_at` is NULL. Record outfit UUID and revision. Occasion, rating and notes may be NULL; their full editing is later features.
+2. Open outfit_items, filter outfit_id to that UUID. Expect exactly 3 active rows. Each `clothing_item_id` matches the existing QA garment ID and has the same owner. The `slot` values are top, bottom, footwear. `canvas_x` and `canvas_y` are 0..1, `canvas_scale` 0.1..5, `canvas_rotation` -180..180, `canvas_layer` 0..2 without duplicates. Record item-link IDs and slot positions; compare to your saved composition.
+3. In the app, reopen the outfit. Rename it to `QA-F05 Casual Look Edited`, resize Shirt and rotate Shoes, move a piece, change layer ordering. Save, then reopen. Confirm the updated layout and same item count. After sync refresh both tables. Expect the outfit UUID unchanged, title changed and revision increased; unchanged links keep their UUIDs. Changed link revisions increase; all retained slot positions remain unchanged even if canvas layers changed.
+4. Reopen, remove Shoes and add Jacket, then save. Verify old Shoes link has non-NULL deleted_at; Jacket link is active. All four clothing records remain untouched. Check active pair uniqueness and slot positions. Clear canvas then save with zero pieces: expect validation error, not a saved empty outfit. Tap New outfit and confirm replacing draft; enter no name, add a garment and save. Expect invalid-name rejection, no new cloud row. Reset the draft.
+5. Optional read-only query in Supabase SQL Editor: `SELECT o.id, o.title, i.clothing_item_id, i.slot, i.slot_position, i.canvas_x, i.canvas_y, i.canvas_scale, i.canvas_rotation, i.canvas_layer, i.revision, i.deleted_at FROM public.outfits o JOIN public.outfit_items i ON i.outfit_id=o.id AND i.user_id=o.user_id WHERE o.title LIKE 'QA-F05%' ORDER BY o.title, i.canvas_layer;` Dashboard is administrator access, not an RLS test.
+
+## 5. Offline creation, process restart, and cloud sync
+
+1. In PowerShell set `$adb = "D:\AndroidDev\Sdk\platform-tools\adb.exe"`. Execute `& $adb -e shell svc wifi disable` then `& $adb -e shell svc data disable`. Wait for Offline mode. Keep laptop internet on.
+2. In Studio tap New outfit (confirm if necessary), name it `QA-F05 Offline Look`, add two garments with cached photos, move/resize/rotate them, and Save outfit. Expect local save, pending changes. Open outfit and confirm Offline Look and actual photographs are available. In Supabase, refresh outfits and outfit_items: the offline outfit must not be there yet.
+3. With emulator offline, run `& $adb -e shell am force-stop com.kaporvia.android` and `& $adb -e shell am start -W -n "com.kaporvia.android/.MainActivity"`. Return to Outfit Studio > Open outfit > QA-F05 Offline Look. Verify exact saved composition still appears. Unsaved canvas changes before process termination are not durable; only saved drafts are required to persist.
+4. While offline edit QA-F05 Offline Look (move one item and change title to `QA-F05 Offline Edited`) and Save. Verify locally. Supabase should still have neither name.
+5. Restore emulator connectivity with `& $adb -e shell svc wifi enable` and `& $adb -e shell svc data enable`. Watch automatic reconnect and sync first. Use Sync now once if needed, record manual vs automatic. In Supabase, expect the final title QA-F05 Offline Edited and two active links with final coordinates. No duplicate first-version outfit should exist. Reopen the saved outfit in the app, inspect canvas and thumbnails.
+6. Test editing an existing online outfit while offline: disconnect again, reopen Casual Look Edited, reposition Jacket and save; cloud still shows previous coordinates until reconnect. Re-enable both radios and compare updated `canvas_x/y` plus link revision. No duplicate link. If sync stalls, retain output of `& $adb -e logcat -d -s "KaporviaSync:V" "KaporviaNet:V" "*:S" | Select-Object -Last 120` and do not clear data.
+
+## 6. Delete outfit, archive garment, and account isolation
+
+1. Open QA-F05 Offline Edited; tap Delete outfit then Cancel. Verify outfit still reopens. Confirm deletion on second attempt; open outfit list, verify it no longer appears. In Supabase `outfits.deleted_at` and formerly active `outfit_items.deleted_at` must be populated. Actual wardrobe clothing stays visible. The local deletion also works offline; repeat with a separate QA outfit if desired.
+2. For Casual Look Edited, delete QA-F05 Jacket from the wardrobe (not from Studio). Reopen the outfit. Jacket no longer appears in the saved composition; other pieces remain. After sync verify the garment and its locally known outfit membership are tombstones. Do not delete other QA garments yet.
+3. Toggle Light/Dark with Appearance; open a saved outfit, confirm photos, canvas border, selection outline and controls are readable. Turn emulator landscape and then portrait (if rotation enabled) with a draft in progress; the ViewModel should retain the draft across configuration recreation. Exact on-device rendering is not yet independently verified.
+4. Sign out, sign into the second QA account used earlier. Wardrobe and outfit chooser must not show the first user's garments or compositions. Create a second-account outfit using its own garment(s). Switch back; only original account's outfits and photos should be shown. A Supabase admin can see both accounts' rows; that is not an app-side isolation defect.
+5. Clean up remaining QA-F05 outfits first, then QA garments and unused QA categories, using the app. Confirm no pending changes and original wardrobe/collections preserved. Do not delete database records physically or manually remove old storage objects.
+
+## Scope and limitations
+
+- F05 implements a native square collage, single-finger dragging, explicit scale/rotation/nudge/layer controls, real cached photos and named fallback tiles. No automatic background removal, transparent cutouts, pinch/rotate gestures or image export. Max 20 unique garments per outfit. Saved outfit browsing is minimal; the dedicated library and ratings/notes editing are F07/F08.
+- Saved layouts persist and sync; unsaved drafts are in memory, not guaranteed after process termination/logout. Account changes clear draft state. Cloud metadata and links are separate revision-guarded requests, not one server transaction. Concurrent changes can leave pending conflicts; explicit conflict resolution is still outstanding.
+- Actual Android compilation, Room migrations, UI gestures, storage interaction and live backend acceptance must pass on the user's environment before marking F05 complete. Earlier photo orphan cleanup and production authentication limitations remain.

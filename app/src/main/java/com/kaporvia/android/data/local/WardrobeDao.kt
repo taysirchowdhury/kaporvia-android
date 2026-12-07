@@ -88,6 +88,30 @@ internal interface WardrobeDao {
     @Upsert
     suspend fun upsertMembership(membership: CollectionItemEntity)
 
+    @Query("SELECT * FROM outfits WHERE userId = :owner AND deletedAt IS NULL ORDER BY title COLLATE NOCASE, id")
+    fun observeOutfits(owner: String): Flow<List<OutfitEntity>>
+
+    @Query("SELECT * FROM outfit_items WHERE userId = :owner AND deletedAt IS NULL ORDER BY id")
+    fun observeOutfitItems(owner: String): Flow<List<OutfitItemEntity>>
+
+    @Query("SELECT * FROM outfits WHERE userId = :owner AND id = :id LIMIT 1")
+    suspend fun findOutfit(owner: String, id: String): OutfitEntity?
+
+    @Query("SELECT * FROM outfit_items WHERE userId = :owner AND id = :id LIMIT 1")
+    suspend fun findOutfitItem(owner: String, id: String): OutfitItemEntity?
+
+    @Query("SELECT * FROM outfit_items WHERE userId = :owner AND outfitId = :id AND deletedAt IS NULL")
+    suspend fun activeOutfitItems(owner: String,id: String): List<OutfitItemEntity>
+
+    @Query("SELECT * FROM outfit_items WHERE userId = :owner AND clothingItemId = :id AND deletedAt IS NULL")
+    suspend fun outfitsOfItem(owner: String,id: String): List<OutfitItemEntity>
+
+    @Upsert
+    suspend fun upsertOutfit(outfit: OutfitEntity)
+
+    @Upsert
+    suspend fun upsertOutfitItem(link: OutfitItemEntity)
+
     @Query("SELECT COUNT(*) FROM wardrobe_outbox WHERE userId = :owner")
     fun observePendingCount(owner: String): Flow<Int>
 }

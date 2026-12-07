@@ -54,6 +54,28 @@ internal object WardrobeWire {
     }
     fun body(c: CollectionEntity) = JSONObject().put("title", c.title).nullable("season_label", c.seasonLabel).nullable("deleted_at", instant(c.deletedAt))
     fun body(m: CollectionItemEntity) = JSONObject().put("collection_id", m.collectionId).put("clothing_item_id", m.clothingItemId).nullable("deleted_at", instant(m.deletedAt))
+    private fun JSONObject.number(key: String): Double? = if (isNull(key)) null else getDouble(key)
+    private fun JSONObject.integer(key: String): Int? = if (isNull(key)) null else getInt(key)
+    private fun JSONObject.num(key: String, value: Number?) = put(key,value ?: JSONObject.NULL)
+    fun outfit(row: JSONObject,owner: String): OutfitEntity {
+        require(row.getString("user_id")==owner)
+        return OutfitEntity(owner,WardrobeRules.id(row.getString("id")),row.getString("title"),row.field("occasion"),
+            row.integer("rating"),row.field("notes"),row.getInt("revision").also { require(it>0) },
+            row.getString("created_at"),row.getString("updated_at"),instant(row.field("deleted_at")))
+    }
+    fun outfitItem(row: JSONObject,owner: String): OutfitItemEntity {
+        require(row.getString("user_id")==owner)
+        return OutfitItemEntity(owner,WardrobeRules.id(row.getString("id")),WardrobeRules.id(row.getString("outfit_id")),
+            WardrobeRules.id(row.getString("clothing_item_id")),WardrobeRules.slot(row.getString("slot")),row.getInt("slot_position"),
+            row.number("canvas_x"),row.number("canvas_y"),row.number("canvas_scale"),row.number("canvas_rotation"),row.integer("canvas_layer"),
+            row.getInt("revision").also { require(it>0) },row.getString("created_at"),row.getString("updated_at"),instant(row.field("deleted_at")))
+    }
+    fun body(o: OutfitEntity) = JSONObject().put("title",o.title).nullable("occasion",o.occasion)
+        .num("rating",o.rating).nullable("notes",o.notes).nullable("deleted_at",instant(o.deletedAt))
+    fun body(l: OutfitItemEntity) = JSONObject().put("outfit_id",l.outfitId).put("clothing_item_id",l.clothingItemId)
+        .put("slot",l.slot).put("slot_position",l.slotPosition).num("canvas_x",l.canvasX).num("canvas_y",l.canvasY)
+        .num("canvas_scale",l.canvasScale).num("canvas_rotation",l.canvasRotation).num("canvas_layer",l.canvasLayer)
+        .nullable("deleted_at",instant(l.deletedAt))
     // Equal desired content allows recovery after the server committed a request but the response was lost.
     fun same(a: JSONObject, b: JSONObject): Boolean = a.keys().asSequence().toSet() == b.keys().asSequence().toSet() &&
         a.keys().asSequence().all { key ->
@@ -77,6 +99,8 @@ internal class WardrobeSync(private val remote: WardrobeRemote, private val db: 
     private val itemTable = "clothing_items"
     private val collectionTable = "seasonal_collections"
     private val membershipTable = "collection_items"
+    private val outfitTable = "outfits"
+    private val outfitItemTable = "outfit_items"
     private fun filter(id: String) = "user_id=eq.$owner&id=eq.$id"
     private suspend fun read(table: String, id: String): JSONObject? {
         val rows = remote.request(owner, "GET", table, "select=*&${filter(id)}")
@@ -167,6 +191,34 @@ internal class WardrobeSync(private val remote: WardrobeRemote, private val db: 
             else dao.upsertMembership(current.copy(serverRevision = server.serverRevision, serverCreatedAt = server.serverCreatedAt, serverUpdatedAt = server.serverUpdatedAt))
         }
     }
+    private suspend fun pushOutfit(mark: PendingMutation) {
+        val local = db.withTransaction {
+            if (dao.pendingRecord(owner, mark.recordKind, mark.recordId) != mark) null
+            else dao.findOutfit(owner, mark.recordId) ?: error("Missing pending outfit")
+        } ?: return
+        val server = WardrobeWire.outfit(write(outfitTable, local.id, local.serverRevision, WardrobeWire.body(local)) {
+            WardrobeWire.body(WardrobeWire.outfit(it, owner))
+        }, owner)
+        db.withTransaction {
+            val current = dao.findOutfit(owner, local.id) ?: error("Missing outfit")
+            if (dao.acknowledge(owner, mark.recordKind, mark.recordId, mark.generation) == 1) dao.upsertOutfit(server)
+            else dao.upsertOutfit(current.copy(serverRevision = server.serverRevision, serverCreatedAt = server.serverCreatedAt, serverUpdatedAt = server.serverUpdatedAt))
+        }
+    }
+    private suspend fun pushOutfitItem(mark: PendingMutation) {
+        val local = db.withTransaction {
+            if (dao.pendingRecord(owner, mark.recordKind, mark.recordId) != mark) null
+            else dao.findOutfitItem(owner, mark.recordId) ?: error("Missing pending outfit link")
+        } ?: return
+        val server = WardrobeWire.outfitItem(write(outfitItemTable, local.id, local.serverRevision, WardrobeWire.body(local)) {
+            WardrobeWire.body(WardrobeWire.outfitItem(it, owner))
+        }, owner)
+        db.withTransaction {
+            val current = dao.findOutfitItem(owner, local.id) ?: error("Missing outfit link")
+            if (dao.acknowledge(owner, mark.recordKind, mark.recordId, mark.generation) == 1) dao.upsertOutfitItem(server)
+            else dao.upsertOutfitItem(current.copy(serverRevision = server.serverRevision, serverCreatedAt = server.serverCreatedAt, serverUpdatedAt = server.serverUpdatedAt))
+        }
+    }
     private suspend fun pull(table: String) {
         var after: String? = null
         while (true) {
@@ -184,6 +236,8 @@ internal class WardrobeSync(private val remote: WardrobeRemote, private val db: 
                         itemTable -> "item"
                         collectionTable -> "collection"
                         membershipTable -> "collection_item"
+                        outfitTable -> "outfit"
+                        outfitItemTable -> "outfit_item"
                         else -> error("Unknown table")
                     }
                     if (dao.pendingRecord(owner, kind, id) != null) continue
@@ -197,6 +251,12 @@ internal class WardrobeSync(private val remote: WardrobeRemote, private val db: 
                     } else if (kind == "collection_item") {
                         val server = WardrobeWire.membership(row, owner)
                         if ((dao.findMembership(owner,id)?.serverRevision ?: 0) <= requireNotNull(server.serverRevision)) dao.upsertMembership(server)
+                    } else if (kind == "outfit") {
+                        val server = WardrobeWire.outfit(row,owner)
+                        if ((dao.findOutfit(owner,id)?.serverRevision ?: 0) <= requireNotNull(server.serverRevision)) dao.upsertOutfit(server)
+                    } else if (kind == "outfit_item") {
+                        val server = WardrobeWire.outfitItem(row,owner)
+                        if ((dao.findOutfitItem(owner,id)?.serverRevision ?: 0) <= requireNotNull(server.serverRevision)) dao.upsertOutfitItem(server)
                     } else {
                         val server = WardrobeWire.item(row, owner)
                         val previous = dao.findItem(owner, id)
@@ -215,6 +275,8 @@ internal class WardrobeSync(private val remote: WardrobeRemote, private val db: 
         pull(itemTable)
         pull(collectionTable)
         pull(membershipTable)
+        pull(outfitTable)
+        pull(outfitItemTable)
         val pending = dao.pending(owner)
         // Categories must exist before dependent items, including an unsynced deleted category.
         // Category tombstones are permitted by the server and its FK remains intact.
@@ -227,7 +289,9 @@ internal class WardrobeSync(private val remote: WardrobeRemote, private val db: 
                 "item" -> 1
                 "collection" -> if (dao.findCollection(owner, mark.recordId)?.deletedAt != null) 2 else 3
                 "collection_item" -> if (dao.findMembership(owner, mark.recordId)?.deletedAt != null) 4 else 5
-                else -> 6
+                "outfit" -> 6
+                "outfit_item" -> if (dao.findOutfitItem(owner,mark.recordId)?.deletedAt != null) 7 else 8
+                else -> 9
             }
             mark to order
         }.sortedBy { it.second }.map { it.first }
@@ -239,6 +303,8 @@ internal class WardrobeSync(private val remote: WardrobeRemote, private val db: 
                     "item" -> pushItem(mark)
                     "collection" -> pushCollection(mark)
                     "collection_item" -> pushMembership(mark)
+                    "outfit" -> pushOutfit(mark)
+                    "outfit_item" -> pushOutfitItem(mark)
                     else -> error("Unknown mutation")
                 }
             } catch (_: SyncConflict) { conflict = true }
