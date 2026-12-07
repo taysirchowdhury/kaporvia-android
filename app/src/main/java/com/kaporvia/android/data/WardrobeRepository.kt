@@ -66,8 +66,15 @@ internal class WardrobeRepository internal constructor(
         mark("item", next.id)
         next
     }
-    suspend fun updateItem(id: String, draft: ClothingDraft): ClothingItemEntity = database.withTransaction {
+    // A background pull must not silently overwrite changes from a stale editor.
+    private fun checkExpected(old: ClothingItemEntity, expected: ClothingItemEntity?) {
+        if (expected != null && old.copy(serverRevision = expected.serverRevision,
+                serverCreatedAt = expected.serverCreatedAt, serverUpdatedAt = expected.serverUpdatedAt) != expected)
+            throw WardrobeFailure(WardrobeIssue.STALE_ITEM)
+    }
+    suspend fun updateItem(id: String, draft: ClothingDraft, expected: ClothingItemEntity? = null): ClothingItemEntity = database.withTransaction {
         val old = item(id)
+        checkExpected(old, expected)
         val d = WardrobeRules.clothing(draft)
         category(d.categoryId)
         val next = old.copy(categoryId = d.categoryId, name = d.name, primaryColor = d.primaryColor,
@@ -78,8 +85,9 @@ internal class WardrobeRepository internal constructor(
         }
         next
     }
-    suspend fun deleteItem(id: String): Unit = database.withTransaction {
+    suspend fun deleteItem(id: String, expected: ClothingItemEntity? = null): Unit = database.withTransaction {
         val old = item(id)
+        checkExpected(old, expected)
         check(dao.updateItem(old.copy(deletedAt = Instant.now().toString())) == 1)
         mark("item", old.id)
     }

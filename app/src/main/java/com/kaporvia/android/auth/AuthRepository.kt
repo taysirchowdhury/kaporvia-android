@@ -3,6 +3,9 @@ package com.kaporvia.android.auth
 import android.content.Context
 import android.net.ConnectivityManager
 import java.io.IOException
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
 import com.kaporvia.android.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -13,14 +16,24 @@ internal data class Account(val userId: String, val email: String, val profile: 
                             val offline: Boolean = false)
 
 /** Serializes token rotation and stores refreshed credentials before subsequent requests. */
-internal class AuthRepository(context: Context) {
+internal class AuthRepository private constructor(context: Context) {
+    companion object {
+        @Volatile private var instance: AuthRepository? = null
+        fun get(context: Context): AuthRepository = instance ?: synchronized(this) {
+            instance ?: AuthRepository(context.applicationContext).also { instance = it }
+        }
+    }
+    private val invalid = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    val invalidatedOwner = invalid.asStateFlow()
+
     private val api = AuthApi()
     private val connectivity = context.applicationContext.getSystemService(ConnectivityManager::class.java)
     private fun noNetwork() = connectivity?.let { it.activeNetwork == null } == true
     private fun now() = System.currentTimeMillis() / 1000
     private val store = SessionStore(context.applicationContext, BuildConfig.SUPABASE_URL)
     private val mutex = Mutex()
-    private var session: Session? = null
+    @Volatile private var session: Session? = null
+    fun networkAvailable() = !noNetwork()
 
     private suspend fun <T> io(block: () -> T): T = mutex.withLock { withContext(Dispatchers.IO) { block() } }
     private fun persist(next: Session): Session {
@@ -33,12 +46,14 @@ internal class AuthRepository(context: Context) {
         try { return persist(api.refresh(current).withCache(current.cachedProfile)) }
         catch (e: ApiFailure) {
             if (e.code in setOf("refresh_token_not_found", "refresh_token_already_used", "session_not_found", "session_expired", "user_not_found", "invalid_grant") || e.status == 401 || e.status == 403) {
+                invalid.value = current.userId
                 session = null
                 store.clear()
                 throw SessionExpired()
             }
             throw e
         } catch (e: SessionExpired) {
+            invalid.value = current.userId
             session = null
             store.clear()
             throw e
@@ -58,15 +73,17 @@ internal class AuthRepository(context: Context) {
                 block(refresh(active.withCache(null)))
             }
         } catch (e: ApiFailure) {
-            if (e.status == 401 || e.status == 403) discardCache()
+            if (e.status == 401 || e.status == 403) { invalid.value = active.userId; discardCache() }
             throw e
         } catch (e: ProfileMissing) {
+            invalid.value = active.userId
             discardCache()
             throw e
         }
     }
     private fun verifiedAccount(active: Session, profile: Profile): Account {
         persist(active.withCache(CachedProfile(profile, now())))
+        invalid.value = null
         return Account(active.userId, active.email, profile)
     }
     private fun account(): Account = authenticated { verifiedAccount(it, api.profile(it)) }
@@ -114,6 +131,49 @@ internal class AuthRepository(context: Context) {
     }
     suspend fun reloadProfile(): Account = io { account() }
     suspend fun hasSession(): Boolean = io { session != null }
+    // Workers never use another account's tokens or an offline-only authorization to call REST.
+    private fun requireOwner(owner: String): Session {
+        val active = session ?: store.load() ?: throw SessionExpired()
+        if (active.userId != owner) throw SessionExpired()
+        session = active
+        return active
+    }
+    suspend fun verifyForSync(owner: String) = io {
+        val active = requireOwner(owner)
+        try {
+            refresh(active)
+            account()
+        } catch (e: ApiFailure) {
+            if (e.status in 400..499 && e.status != 429) {
+                invalid.value = owner
+                discardCache()
+            }
+            throw e
+        }
+    }
+    suspend fun wardrobeRequest(owner: String, method: String, table: String, query: String,
+                                body: JSONObject? = null): JSONArray = io {
+        requireOwner(owner)
+        val active = current()
+        try { api.wardrobe(active, method, table, query, body) }
+        catch (e: ApiFailure) {
+            if (e.status != 401) throw e
+            val fresh = refresh(active)
+            try { api.wardrobe(fresh, method, table, query, body) }
+            catch (second: ApiFailure) {
+                if (second.status == 401) { invalid.value = owner; discardCache() }
+                throw second
+            }
+        }
+    }
+    // Bound to the current account; no network call here. This enforces the offline cache
+    // limit when the app stays open and before a local wardrobe mutation.
+    fun localAccess(owner: String): Boolean {
+        // Authenticated UI already holds an in-memory session. Never block a local edit on HTTP.
+        val active = session ?: return false
+        return invalid.value != owner && active.userId == owner && active.cachedProfile?.let { OfflineAccess.isFresh(it.verifiedAt, now()) } == true
+    }
+    suspend fun sessionOwner(): String? = io { (session ?: store.load())?.userId }
     suspend fun signOut(): Boolean = io {
         // Even if the network is down, remove private local credentials. Report remote failure.
         val loaded = runCatching { session ?: store.load() }

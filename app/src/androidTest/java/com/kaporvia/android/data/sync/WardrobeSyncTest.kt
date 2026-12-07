@@ -1,0 +1,160 @@
+package com.kaporvia.android.data.sync
+
+import androidx.room.Room
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.kaporvia.android.data.*
+import com.kaporvia.android.data.local.*
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.net.SocketTimeoutException
+import java.util.UUID
+
+/** Fake transport for deterministic protocol tests; the production app only uses AuthenticatedWardrobeRemote. */
+@RunWith(AndroidJUnit4::class)
+class WardrobeSyncTest {
+    private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
+    private fun id() = UUID.randomUUID().toString()
+    private fun db() = Room.inMemoryDatabaseBuilder(context, WardrobeDatabase::class.java).build()
+    private class Remote(private val owner: String) : WardrobeRemote {
+        val tables = mutableMapOf<String, MutableMap<String, JSONObject>>()
+        var afterWrite: (suspend (String, JSONObject) -> Unit)? = null
+        var loseResponse = false
+        var writes = 0
+        private fun copy(row: JSONObject) = JSONObject(row.toString())
+        override suspend fun verify(owner: String) { require(owner == this.owner) }
+        override suspend fun request(owner: String, method: String, table: String, query: String, body: JSONObject?): JSONArray {
+            require(owner == this.owner)
+            val rows = tables.getOrPut(table) { mutableMapOf() }
+            val params = query.split('&').associate { it.substringBefore('=') to it.substringAfter('=') }
+            val idFilter = params["id"]
+            if (method != "POST") require(params["user_id"] == "eq.$owner")
+            if (method == "GET") {
+                val result = rows.values.filter { row ->
+                    when {
+                        idFilter == null -> true
+                        idFilter.startsWith("eq.") -> row.getString("id") == idFilter.removePrefix("eq.")
+                        idFilter.startsWith("gt.") -> row.getString("id") > idFilter.removePrefix("gt.")
+                        else -> false
+                    }
+                }.sortedBy { it.getString("id") }.take(params["limit"]?.toIntOrNull() ?: Int.MAX_VALUE)
+                return JSONArray().apply { result.forEach { put(copy(it)) } }
+            }
+            val input = requireNotNull(body)
+            val row = if (method == "POST") {
+                require(input.getString("user_id") == owner)
+                require(!rows.containsKey(input.getString("id")))
+                copy(input).put("revision", 1).put("created_at", "2026-01-01T00:00:00+00:00")
+            } else {
+                require(method == "PATCH" && idFilter?.startsWith("eq.") == true)
+                val previous = rows[requireNotNull(idFilter).removePrefix("eq.")] ?: return JSONArray()
+                if (params["revision"] != "eq.${previous.getInt("revision")}") return JSONArray()
+                copy(previous).apply { input.keys().forEach { key -> put(key, input.get(key)) } }
+                    .put("revision", previous.getInt("revision") + 1)
+            }
+            row.put("updated_at", "2026-01-01T00:00:00+00:00")
+            rows[row.getString("id")] = row
+            writes++
+            afterWrite?.invoke(table, copy(row))
+            if (loseResponse) { loseResponse = false; throw SocketTimeoutException("Test: response lost") }
+            return JSONArray().put(copy(row))
+        }
+    }
+    @Test fun uploadUpdateDeleteAndPull() = runBlocking {
+        val owner = id(); val remote = Remote(owner); val database = db(); val second = db()
+        val repo = WardrobeRepository(database, owner)
+        try {
+            val cat = repo.createCategory("Tops", "top")
+            val item = repo.createItem(ClothingDraft(cat.id,"Shirt", primaryColor = "White"))
+            val sync = WardrobeSync(remote, database, owner)
+            assertTrue(sync.run())
+            assertEquals(0, repo.pendingCount.first())
+            assertEquals(1, database.wardrobeDao().findItem(owner,item.id)?.serverRevision)
+            assertTrue(WardrobeSync(remote, second, owner).run())
+            assertEquals("Shirt", second.wardrobeDao().findItem(owner,item.id)?.name)
+            repo.updateItem(item.id,ClothingDraft(cat.id,"Linen shirt"))
+            assertTrue(sync.run())
+            assertEquals(2, database.wardrobeDao().findItem(owner,item.id)?.serverRevision)
+            repo.deleteItem(item.id)
+            assertTrue(sync.run())
+            assertEquals(0,repo.pendingCount.first())
+            assertFalse(remote.tables.getValue("clothing_items").getValue(item.id).isNull("deleted_at"))
+            assertTrue(WardrobeSync(remote,second,owner).run())
+            assertTrue(second.wardrobeDao().observeItems(owner).first().isEmpty())
+        } finally { repo.close(); second.close() }
+    }
+    @Test fun conflictKeepsLocalChangeAndRemoteVersion() = runBlocking {
+        val owner = id(); val remote = Remote(owner); val database = db(); val repo = WardrobeRepository(database,owner)
+        try {
+            val cat = repo.createCategory("Tops","top")
+            val item = repo.createItem(ClothingDraft(cat.id,"Original"))
+            val sync = WardrobeSync(remote,database,owner)
+            assertTrue(sync.run())
+            remote.tables.getValue("clothing_items").getValue(item.id).put("name","Cloud edit").put("revision",2)
+            repo.updateItem(item.id,ClothingDraft(cat.id,"Local edit"))
+            assertFalse(sync.run())
+            assertEquals("Local edit",repo.getItem(item.id).name)
+            assertEquals("Cloud edit",remote.tables.getValue("clothing_items").getValue(item.id).getString("name"))
+            assertEquals(1,repo.pendingCount.first())
+        } finally { repo.close() }
+    }
+    @Test fun laterGenerationSurvivesAcknowledgement() = runBlocking {
+        val owner = id(); val remote = Remote(owner); val database = db(); val repo = WardrobeRepository(database,owner)
+        try {
+            val cat = repo.createCategory("Tops","top")
+            val item = repo.createItem(ClothingDraft(cat.id,"First"))
+            remote.afterWrite = { table, _ ->
+                if (table == "clothing_items") {
+                    remote.afterWrite = null
+                    repo.updateItem(item.id,ClothingDraft(cat.id,"Second"))
+                }
+            }
+            val sync = WardrobeSync(remote,database,owner)
+            assertTrue(sync.run())
+            assertEquals("Second",repo.getItem(item.id).name)
+            assertEquals(1,repo.getItem(item.id).serverRevision)
+            assertEquals(1,repo.pendingCount.first())
+            assertTrue(sync.run())
+            assertEquals(0,repo.pendingCount.first())
+            assertEquals("Second",remote.tables.getValue("clothing_items").getValue(item.id).getString("name"))
+        } finally { repo.close() }
+    }
+    @Test fun lostResponseDoesNotInsertAgain() = runBlocking {
+        val owner = id(); val remote = Remote(owner); val database = db(); val repo = WardrobeRepository(database,owner)
+        try {
+            val cat = repo.createCategory("Tops","top")
+            val sync = WardrobeSync(remote,database,owner)
+            remote.loseResponse = true
+            try { sync.run(); fail("Expected lost response") } catch (_: SocketTimeoutException) { }
+            assertEquals(1,repo.pendingCount.first())
+            assertTrue(sync.run())
+            assertEquals(0,repo.pendingCount.first())
+            assertEquals(1,remote.writes)
+            assertEquals(1,database.wardrobeDao().findCategory(owner,cat.id)?.serverRevision)
+        } finally { repo.close() }
+    }
+    @Test fun staleEditorCannotOverwriteUpdatedRecord() = runBlocking {
+        val owner = id(); val database = db(); val repo = WardrobeRepository(database,owner)
+        try {
+            val cat = repo.createCategory("Tops","top")
+            val old = repo.createItem(ClothingDraft(cat.id,"Original"))
+            repo.updateItem(old.id,ClothingDraft(cat.id,"New"))
+            try { repo.updateItem(old.id,ClothingDraft(cat.id,"Stale"), old); fail("Expected stale editor") }
+            catch (e: WardrobeFailure) { assertEquals(WardrobeIssue.STALE_ITEM,e.issue) }
+            assertEquals("New",repo.getItem(old.id).name)
+        } finally { repo.close() }
+    }
+    @Test fun wireRejectsWrongOwnerAndCanonicalizesTombstone() {
+        val owner = id()
+        try { WardrobeWire.category(JSONObject().put("user_id",id()),owner); fail("Expected owner rejection") }
+        catch (_: IllegalArgumentException) { }
+        assertEquals("2026-01-01T00:00:00.123456Z", WardrobeWire.instant("2026-01-01T00:00:00.123456789Z"))
+        assertTrue(WardrobeWire.same(JSONObject().put("deleted_at","2026-01-01T00:00:00Z"),
+            JSONObject().put("deleted_at","2026-01-01T06:00:00+06:00")))
+    }
+}

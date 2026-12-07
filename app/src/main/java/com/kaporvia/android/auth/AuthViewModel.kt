@@ -8,33 +8,86 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
+import com.kaporvia.android.data.sync.WardrobeWork
 import java.io.IOException
 
-internal enum class Screen { LOADING, WELCOME, LOGIN, REGISTER, HOME, PROFILE, RESTORE }
+internal enum class Screen { LOADING, WELCOME, LOGIN, REGISTER, HOME, ACCOUNT, PROFILE, RESTORE }
 internal data class UiState(val screen: Screen = Screen.LOADING, val busy: Boolean = false,
                             val account: Account? = null, val message: Int? = null,
                             val isError: Boolean = true)
 
 internal class AuthViewModel(app: Application) : AndroidViewModel(app) {
-    private val repository = AuthRepository(app)
+    private val repository = AuthRepository.get(app)
     private val mutable = MutableStateFlow(UiState())
     val state = mutable.asStateFlow()
-    init { restore() }
+    private var lastNetwork = repository.networkAvailable()
+    init {
+        restore()
+        viewModelScope.launch {
+            repository.invalidatedOwner.collect { owner ->
+                if (owner != null && mutable.value.account?.userId == owner) {
+                    WardrobeWork.stop(getApplication(), owner)
+                    mutable.value = UiState(Screen.RESTORE, message = R.string.session_expired)
+                }
+            }
+        }
+        viewModelScope.launch {
+            while (true) {
+                delay(5_000)
+                recheckAccount()
+            }
+        }
+    }
+    // Local access is checked in the mutation path as well as periodically while the UI is active.
+    fun recheckAccount() {
+        val current = mutable.value
+        val account = current.account ?: return
+        val owner = account.userId
+        if (current.busy) return
+        if (!repository.localAccess(owner)) { restore(); return }
+        val connected = repository.networkAvailable()
+        val changed = connected != lastNetwork
+        lastNetwork = connected
+        if (!connected && account.offline == false) {
+            val screen = if (current.screen == Screen.PROFILE) Screen.ACCOUNT else current.screen
+            mutable.value = current.copy(screen = screen, account = account.copy(offline = true))
+        } else if (connected && changed && account.offline) {
+            // Revalidate on connectivity recovery without replacing the editor or discarding a draft.
+            viewModelScope.launch {
+                try {
+                    val verified = repository.restore()
+                    val latest = mutable.value
+                    if (verified != null && !verified.offline && latest.account?.userId == owner && !latest.busy) {
+                        mutable.value = latest.copy(account = verified)
+                        WardrobeWork.enqueue(getApplication(), owner)
+                    }
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) {
+                    if (!repository.localAccess(owner) && mutable.value.account?.userId == owner && !mutable.value.busy) restore()
+                }
+            }
+        }
+    }
     fun navigate(screen: Screen) {
         val current = mutable.value
         if (current.busy) return
         val allowed = when (current.screen) {
             Screen.WELCOME -> screen == Screen.LOGIN || screen == Screen.REGISTER
             Screen.LOGIN, Screen.REGISTER -> screen in setOf(Screen.LOGIN, Screen.REGISTER, Screen.WELCOME)
-            Screen.HOME -> screen == Screen.PROFILE && current.account?.offline == false
-            Screen.PROFILE -> screen == Screen.HOME
+            Screen.HOME -> screen == Screen.ACCOUNT
+            Screen.ACCOUNT -> screen == Screen.HOME || (screen == Screen.PROFILE && current.account?.offline == false)
+            Screen.PROFILE -> screen == Screen.ACCOUNT
             else -> false
         }
         if (allowed) mutable.value = current.copy(screen = screen, message = null)
     }
     private fun error(id: Int) { mutable.value = mutable.value.copy(message = id, isError = true) }
-    private fun home(account: Account, message: Int? = null) {
-        mutable.value = UiState(Screen.HOME, account = account, message = message, isError = false)
+    private fun home(account: Account, message: Int? = null, screen: Screen = Screen.HOME) {
+        lastNetwork = repository.networkAvailable()
+        mutable.value = UiState(screen, account = account, message = message, isError = false)
+        WardrobeWork.start(getApplication(), account.userId)
     }
     private fun begin(action: suspend () -> Unit) {
         if (mutable.value.busy) return
@@ -42,7 +95,10 @@ internal class AuthViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try { action() }
             catch (e: CancellationException) { throw e }
-            catch (e: SessionExpired) { mutable.value = UiState(Screen.LOGIN, message = R.string.session_expired) }
+            catch (e: SessionExpired) {
+                mutable.value.account?.userId?.let { WardrobeWork.stop(getApplication(), it) }
+                mutable.value = UiState(Screen.LOGIN, message = R.string.session_expired)
+            }
             catch (e: Exception) {
                 val page = mutable.value.screen
                 val needsReconnect = page == Screen.LOADING || page == Screen.RESTORE ||
@@ -76,15 +132,18 @@ internal class AuthViewModel(app: Application) : AndroidViewModel(app) {
         if (mutable.value.busy || mutable.value.screen != Screen.PROFILE || old.offline) return
         if (!AuthRules.validName(name)) return error(R.string.invalid_name)
         begin {
-            try { home(repository.updateProfile(name.trim(), old.profile.revision), R.string.profile_saved) }
+            try { home(repository.updateProfile(name.trim(), old.profile.revision), R.string.profile_saved, Screen.ACCOUNT) }
             catch (_: ProfileConflict) {
                 val latest = repository.reloadProfile()
                 // Return to home to show the latest server value before the user edits again.
-                mutable.value = UiState(Screen.HOME, account = latest, message = R.string.profile_conflict)
+                mutable.value = UiState(Screen.ACCOUNT, account = latest, message = R.string.profile_conflict)
             }
         }
     }
     fun signOut() = begin {
+        val owner = mutable.value.account?.userId ?: runCatching { repository.sessionOwner() }.getOrNull()
+        mutable.value = UiState(Screen.LOADING, busy = true)
+        owner?.let { WardrobeWork.stop(getApplication(), it) }
         val revoked = repository.signOut()
         mutable.value = UiState(Screen.WELCOME, message = if (revoked) null else R.string.signed_out_local, isError = !revoked)
     }

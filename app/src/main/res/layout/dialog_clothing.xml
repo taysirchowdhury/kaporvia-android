@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:fillViewport="true">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="22dp" android:paddingBottom="8dp">
+        <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Kaporvia.Field" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/wardrobe_name" android:layout_marginTop="10dp">
+            <com.google.android.material.textfield.TextInputEditText android:id="@+id/clothing_name" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="textCapSentences" android:minLines="1"/>
+        </com.google.android.material.textfield.TextInputLayout>
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/wardrobe_category" android:textAppearance="@style/Kaporvia.Body" android:layout_marginTop="10dp" android:labelFor="@+id/clothing_category"/>
+        <Spinner android:id="@id/clothing_category" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:spinnerMode="dropdown" android:backgroundTint="@color/accent"/>
+        <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Kaporvia.Field" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/wardrobe_color" android:layout_marginTop="10dp">
+            <com.google.android.material.textfield.TextInputEditText android:id="@+id/clothing_color" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="textCapSentences" android:minLines="1"/>
+        </com.google.android.material.textfield.TextInputLayout>
+        <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Kaporvia.Field" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/wardrobe_hex" android:layout_marginTop="10dp">
+            <com.google.android.material.textfield.TextInputEditText android:id="@+id/clothing_hex" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="textNoSuggestions" android:minLines="1"/>
+        </com.google.android.material.textfield.TextInputLayout>
+        <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Kaporvia.Field" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/wardrobe_occasion" android:layout_marginTop="10dp">
+            <com.google.android.material.textfield.TextInputEditText android:id="@+id/clothing_occasion" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="textCapSentences" android:minLines="1"/>
+        </com.google.android.material.textfield.TextInputLayout>
+        <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Kaporvia.Field" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/wardrobe_brand" android:layout_marginTop="10dp">
+            <com.google.android.material.textfield.TextInputEditText android:id="@+id/clothing_brand" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="textCapSentences" android:minLines="1"/>
+        </com.google.android.material.textfield.TextInputLayout>
+        <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Kaporvia.Field" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/wardrobe_notes" android:layout_marginTop="10dp">
+            <com.google.android.material.textfield.TextInputEditText android:id="@+id/clothing_notes" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="textMultiLine|textCapSentences" android:minLines="2"/>
+        </com.google.android.material.textfield.TextInputLayout>
+        <TextView android:id="@+id/wardrobe_form_error" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/error" android:accessibilityLiveRegion="polite" android:visibility="gone" android:paddingTop="10dp"/>
+    </LinearLayout>
+</ScrollView>

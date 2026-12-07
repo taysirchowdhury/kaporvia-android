@@ -1,0 +1,101 @@
+package com.kaporvia.android.wardrobe
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import com.kaporvia.android.R
+import com.kaporvia.android.auth.AuthRepository
+import com.kaporvia.android.data.*
+import com.kaporvia.android.data.local.*
+import com.kaporvia.android.data.sync.WardrobeWork
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+
+internal data class WardrobeState(
+    val owner: String? = null,
+    val loading: Boolean = true,
+    val items: List<ClothingItemEntity> = emptyList(),
+    val categories: List<ClothingCategoryEntity> = emptyList(),
+    val pending: Int = 0,
+    val work: List<WorkInfo> = emptyList(),
+    val busy: Boolean = false,
+    val error: Int? = null
+)
+
+internal class WardrobeViewModel(app: Application) : AndroidViewModel(app) {
+    private val auth = AuthRepository.get(app)
+    private val mutable = MutableStateFlow(WardrobeState())
+    val state = mutable.asStateFlow()
+    private var observeJob: Job? = null
+    private var actionJob: Job? = null
+
+    fun bind(owner: String?) {
+        if (mutable.value.owner == owner) return
+        observeJob?.cancel()
+        actionJob?.cancel()
+        mutable.value = WardrobeState(owner = owner)
+        if (owner == null) return
+        observeJob = viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                val repository = WardrobeRepository.open(getApplication(), owner)
+                try {
+                    combine(repository.items, repository.categories, repository.pendingCount,
+                        WorkManager.getInstance(getApplication()).getWorkInfosForUniqueWorkFlow(WardrobeWork.name(owner))) { items, categories, pending, work ->
+                        WardrobeState(owner, false, items, categories, pending, work)
+                    }.collect { next ->
+                        mutable.update { old -> if (old.owner == owner) next.copy(busy = old.busy, error = old.error) else old }
+                    }
+                } finally { repository.close() }
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                mutable.update { if (it.owner == owner) it.copy(loading = false, error = R.string.wardrobe_load_error) else it }
+            }
+        }
+    }
+
+    fun clearError() { mutable.update { it.copy(error = null) } }
+    fun sync(owner: String) {
+        if (mutable.value.owner == owner) WardrobeWork.enqueue(getApplication(), owner)
+    }
+    private fun message(e: Exception): Int = when (e) {
+        is WardrobeFailure -> when(e.issue) {
+            WardrobeIssue.INVALID_NAME -> R.string.wardrobe_invalid_name
+            WardrobeIssue.INVALID_COLOR -> R.string.wardrobe_invalid_color
+            WardrobeIssue.DUPLICATE_CATEGORY -> R.string.wardrobe_duplicate_category
+            WardrobeIssue.CATEGORY_MISSING -> R.string.wardrobe_category_missing
+            WardrobeIssue.ITEM_MISSING -> R.string.wardrobe_item_missing
+            WardrobeIssue.STALE_ITEM -> R.string.wardrobe_stale_item
+            else -> R.string.wardrobe_invalid_field
+        }
+        else -> R.string.generic_error
+    }
+    // The owner comes from the authenticated view-model, never from a form or editable field.
+    private fun mutate(owner: String, operation: suspend (WardrobeRepository) -> Unit, result: (Int?) -> Unit) {
+        if (mutable.value.owner != owner || mutable.value.busy) { result(R.string.wardrobe_access_required); return }
+        mutable.update { it.copy(busy = true) }
+        actionJob = viewModelScope.launch {
+            var failure: Int? = null
+            try {
+                if (!auth.localAccess(owner)) failure = R.string.wardrobe_access_required
+                else withContext(Dispatchers.IO) {
+                    WardrobeRepository.open(getApplication(), owner).use { operation(it) }
+                    // Do not cancel the job that might be uploading this record already.
+                    // A successful local write is not a failure if scheduling is temporarily unavailable.
+                    runCatching { WardrobeWork.enqueue(getApplication(), owner) }
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { failure = message(e) }
+            finally { mutable.update { if (it.owner == owner) it.copy(busy = false) else it } }
+            if (mutable.value.owner == owner) result(failure)
+        }
+    }
+    fun save(owner: String, item: ClothingItemEntity?, draft: ClothingDraft, result: (Int?) -> Unit) = mutate(owner, { repo ->
+        if (item == null) repo.createItem(draft) else repo.updateItem(item.id, draft, item)
+    }, result)
+    fun category(owner: String, name: String, slot: String, result: (Int?) -> Unit) = mutate(owner, { repo -> repo.createCategory(name, slot) }, result)
+    fun delete(owner: String, item: ClothingItemEntity, result: (Int?) -> Unit) = mutate(owner, { repo -> repo.deleteItem(item.id, item) }, result)
+}

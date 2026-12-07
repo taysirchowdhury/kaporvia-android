@@ -40,6 +40,6 @@ internal abstract class WardrobeDatabase : RoomDatabase() {
                 context.applicationContext,
                 WardrobeDatabase::class.java,
                 databaseName(ownerId)
-            ).addMigrations(MIGRATION_1_2).build()
+            ).addMigrations(MIGRATION_1_2).enableMultiInstanceInvalidation().build()
     }
 }

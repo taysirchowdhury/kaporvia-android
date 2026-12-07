@@ -46,6 +46,18 @@ internal interface WardrobeDao {
     @Query("SELECT * FROM wardrobe_outbox WHERE userId = :owner ORDER BY queuedAt, recordKind, recordId")
     suspend fun pending(owner: String): List<PendingMutation>
 
+    @Query("SELECT * FROM wardrobe_outbox WHERE userId = :owner AND recordKind = :kind AND recordId = :id LIMIT 1")
+    suspend fun pendingRecord(owner: String, kind: String, id: String): PendingMutation?
+
+    @Query("DELETE FROM wardrobe_outbox WHERE userId = :owner AND recordKind = :kind AND recordId = :id AND generation = :generation")
+    suspend fun acknowledge(owner: String, kind: String, id: String, generation: String): Int
+
+    @Upsert
+    suspend fun upsertCategory(category: ClothingCategoryEntity)
+
+    @Upsert
+    suspend fun upsertItem(item: ClothingItemEntity)
+
     @Query("SELECT COUNT(*) FROM wardrobe_outbox WHERE userId = :owner")
     fun observePendingCount(owner: String): Flow<Int>
 }

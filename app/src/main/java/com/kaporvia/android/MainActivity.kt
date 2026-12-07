@@ -26,9 +26,18 @@ import com.kaporvia.android.auth.UiState
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
 import kotlin.math.max
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import androidx.work.WorkInfo
+import com.kaporvia.android.wardrobe.*
+import com.kaporvia.android.data.local.ClothingItemEntity
 
 class MainActivity : AppCompatActivity() {
     private val model: AuthViewModel by viewModels()
+    private val wardrobe: WardrobeViewModel by viewModels()
+    private var wardrobeAdapter: WardrobeAdapter? = null
+    private lateinit var wardrobeDialogs: WardrobeDialogs
+    private var addOnHome = false
     private var rendered: Screen? = null
     private lateinit var host: ViewGroup
     private val appearancePrefs by lazy { getSharedPreferences("appearance", MODE_PRIVATE) }
@@ -38,6 +47,13 @@ class MainActivity : AppCompatActivity() {
         enableEdgeToEdge()
         setContentView(R.layout.activity_main)
         host = findViewById(R.id.page_host)
+        wardrobeDialogs = WardrobeDialogs(this, wardrobe) { model.restore() }
+        findViewById<View>(R.id.nav_wardrobe).setOnClickListener { model.navigate(Screen.HOME) }
+        findViewById<View>(R.id.nav_account).setOnClickListener { model.navigate(Screen.ACCOUNT) }
+        findViewById<View>(R.id.nav_add).setOnClickListener {
+            if (model.state.value.screen == Screen.ACCOUNT) { addOnHome = true; model.navigate(Screen.HOME) }
+            else openClothing(null)
+        }
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main)) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
@@ -51,14 +67,26 @@ class MainActivity : AppCompatActivity() {
                 if (state.busy) return
                 when (state.screen) {
                     Screen.LOGIN, Screen.REGISTER -> model.navigate(Screen.WELCOME)
-                    Screen.PROFILE -> model.navigate(Screen.HOME)
+                    Screen.PROFILE -> model.navigate(Screen.ACCOUNT)
+                    Screen.ACCOUNT -> model.navigate(Screen.HOME)
                     else -> finish()
                 }
             }
         })
         lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) { model.state.collect { render(it) } }
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch { model.state.collect { render(it) } }
+                launch { wardrobe.state.collect { renderWardrobe(it) } }
+            }
         }
+    }
+    override fun onResume() {
+        super.onResume()
+        model.recheckAccount()
+    }
+    override fun onDestroy() {
+        if (::wardrobeDialogs.isInitialized) wardrobeDialogs.dismiss()
+        super.onDestroy()
     }
     private fun chooseAppearance() {
         val modes = intArrayOf(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM, AppCompatDelegate.MODE_NIGHT_NO, AppCompatDelegate.MODE_NIGHT_YES)
@@ -83,13 +111,17 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton(R.string.sign_out) { _, _ -> hideKeyboard(); model.signOut() }.show()
     }
     private fun render(state: UiState) {
+        wardrobe.bind(state.account?.userId)
         if (rendered != state.screen) {
+            wardrobeDialogs.dismiss()
+            wardrobeAdapter = null
             hideKeyboard()
             val layout = when (state.screen) {
                 Screen.LOADING -> R.layout.screen_loading
                 Screen.WELCOME -> R.layout.screen_welcome
                 Screen.LOGIN, Screen.REGISTER -> R.layout.screen_auth
                 Screen.HOME -> R.layout.screen_home
+                Screen.ACCOUNT -> R.layout.screen_account
                 Screen.PROFILE -> R.layout.screen_profile
                 Screen.RESTORE -> R.layout.screen_restore
             }
@@ -100,9 +132,9 @@ class MainActivity : AppCompatActivity() {
             layoutInflater.inflate(layout, host, true)
             rendered = state.screen
             bind(state)
-            animatePage()
+            if (state.screen != Screen.HOME) animatePage()
         }
-        if (state.screen == Screen.HOME) {
+        if (state.screen == Screen.ACCOUNT) {
             val account = state.account ?: return
             text(R.id.account_name).text = account.profile.name.ifBlank { account.email }
             text(R.id.account_email).text = account.email
@@ -114,11 +146,57 @@ class MainActivity : AppCompatActivity() {
         if (state.message != null) status.setText(state.message) else status.text = ""
         findViewById<View>(R.id.appearance).isEnabled = !state.busy
         setInteractive(host, !state.busy)
-        if (state.screen == Screen.HOME) {
+        val showNav = state.screen in setOf(Screen.HOME, Screen.ACCOUNT)
+        findViewById<View>(R.id.wardrobe_nav).isVisible = showNav
+        findViewById<View>(R.id.nav_wardrobe).isSelected = state.screen == Screen.HOME
+        findViewById<View>(R.id.nav_account).isSelected = state.screen == Screen.ACCOUNT
+        if (showNav) {
             val offline = state.account?.offline == true
             host.findViewById<View>(R.id.offline_notice).isVisible = offline
             host.findViewById<View>(R.id.reconnect_account).isVisible = offline
-            host.findViewById<View>(R.id.edit_profile).isEnabled = !state.busy && !offline
+            if (state.screen == Screen.ACCOUNT) host.findViewById<View>(R.id.edit_profile).isEnabled = !state.busy && !offline
+            renderWardrobe(wardrobe.state.value)
+            if (state.screen == Screen.HOME && addOnHome) { addOnHome = false; openClothing(null) }
+        }
+    }
+    private fun openClothing(item: ClothingItemEntity?) {
+        val account = model.state.value.account ?: return
+        val data = wardrobe.state.value
+        if (model.state.value.busy || data.busy || data.loading || data.owner != account.userId || data.error != null) return
+        if (item != null && item.userId != account.userId) return
+        wardrobeDialogs.item(account.userId, item, data.categories)
+    }
+    private fun renderWardrobe(data: WardrobeState) {
+        val auth = model.state.value
+        val matching = data.owner != null && data.owner == auth.account?.userId
+        val enabled = matching && !auth.busy && !data.busy && !data.loading && data.error == null
+        findViewById<View>(R.id.nav_add).isEnabled = enabled
+        findViewById<View>(R.id.nav_wardrobe).isEnabled = !auth.busy && !data.busy
+        findViewById<View>(R.id.nav_account).isEnabled = !auth.busy && !data.busy
+        if (rendered != Screen.HOME || auth.screen != Screen.HOME) return
+        val items = if (matching) data.items else emptyList()
+        val loading = !matching || data.loading
+        text(R.id.wardrobe_count).text = if (loading) getString(R.string.wardrobe_loading)
+            else resources.getQuantityString(R.plurals.wardrobe_pieces, items.size, items.size)
+        host.findViewById<View>(R.id.wardrobe_progress).isVisible = loading
+        host.findViewById<View>(R.id.wardrobe_empty).isVisible = !loading && items.isEmpty() && data.error == null
+        host.findViewById<View>(R.id.wardrobe_grid).isVisible = !loading && items.isNotEmpty()
+        host.findViewById<View>(R.id.new_category).isEnabled = enabled
+        host.findViewById<View>(R.id.wardrobe_empty_add).isEnabled = enabled
+        host.findViewById<View>(R.id.sync_now).isEnabled = matching && !auth.busy && !data.busy
+        val cats = data.categories.associate { it.id to it.name }
+        wardrobeAdapter?.submitList(items.map { WardrobeCard(it, cats[it.categoryId] ?: getString(R.string.wardrobe_category_archived)) })
+        val work = data.work
+        val latest = work.filter { it.state.isFinished }.maxByOrNull { it.outputData.getLong("completedAt", 0L) }
+        text(R.id.wardrobe_sync_status).text = when {
+            data.error != null -> getString(data.error)
+            loading -> ""
+            work.any { it.state == WorkInfo.State.RUNNING } -> getString(R.string.wardrobe_syncing)
+            data.pending > 0 && latest?.outputData?.getString("issue") == "conflict" -> getString(R.string.wardrobe_sync_conflict)
+            data.pending > 0 -> getString(R.string.wardrobe_sync_pending, data.pending)
+            work.any { !it.state.isFinished } -> getString(R.string.wardrobe_sync_queued)
+            latest?.state == WorkInfo.State.FAILED -> getString(R.string.wardrobe_sync_failed)
+            else -> getString(R.string.wardrobe_no_pending)
         }
     }
     private fun setInteractive(view: View, enabled: Boolean) {
@@ -154,6 +232,21 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             Screen.HOME -> {
+                wardrobeAdapter = WardrobeAdapter { openClothing(it) }
+                host.findViewById<RecyclerView>(R.id.wardrobe_grid).apply {
+                    layoutManager = GridLayoutManager(this@MainActivity, 2)
+                    adapter = wardrobeAdapter
+                }
+                click(R.id.wardrobe_empty_add) { openClothing(null) }
+                click(R.id.new_category) {
+                    val owner = model.state.value.account?.userId
+                    if (owner != null && wardrobe.state.value.owner == owner && !wardrobe.state.value.busy)
+                        wardrobeDialogs.category(owner)
+                }
+                click(R.id.sync_now) { model.state.value.account?.userId?.let { wardrobe.sync(it) } }
+                click(R.id.reconnect_account) { model.restore() }
+            }
+            Screen.ACCOUNT -> {
                 click(R.id.edit_profile) { model.navigate(Screen.PROFILE) }
                 click(R.id.reconnect_account) { model.restore() }
                 click(R.id.sign_out) { confirmSignOut() }
@@ -162,7 +255,7 @@ class MainActivity : AppCompatActivity() {
                 val account = state.account ?: return
                 input(R.id.profile_name).setText(account.profile.name)
                 text(R.id.profile_email).text = account.email
-                click(R.id.profile_back) { model.navigate(Screen.HOME) }
+                click(R.id.profile_back) { model.navigate(Screen.ACCOUNT) }
                 click(R.id.save_profile) { hideKeyboard(); model.saveProfile(input(R.id.profile_name).text.toString()) }
             }
             Screen.RESTORE -> {
