@@ -37,6 +37,9 @@ internal interface WardrobeDao {
     @Query("SELECT * FROM clothing_categories WHERE userId = :owner AND deletedAt IS NULL")
     suspend fun activeCategories(owner: String): List<ClothingCategoryEntity>
 
+    @Query("SELECT * FROM clothing_items WHERE userId = :owner AND deletedAt IS NULL AND photoStoragePath IS NOT NULL")
+    suspend fun activePhotos(owner: String): List<ClothingItemEntity>
+
     @Query("SELECT COUNT(*) FROM clothing_items WHERE userId = :owner AND categoryId = :categoryId AND deletedAt IS NULL")
     suspend fun activeItemCount(owner: String, categoryId: String): Int
 

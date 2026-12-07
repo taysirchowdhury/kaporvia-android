@@ -173,5 +173,29 @@ internal class AuthApi(private val base: String = BuildConfig.SUPABASE_URL,
         return JSONArray(request(method, "/rest/v1/$table?$query", session.access, body,
             if (method == "GET") null else "return=representation"))
     }
+    // Only immutable private objects; no public URLs or upsert permission.
+    fun photo(session: Session, path: String, bytes: ByteArray? = null): ByteArray {
+        if (!configured) throw ConfigurationFailure()
+        com.kaporvia.android.data.photo.PhotoPolicy.validateOwner(session.userId,path)
+        val route = if (bytes == null) "/storage/v1/object/authenticated/wardrobe-photos/$path"
+            else "/storage/v1/object/wardrobe-photos/$path"
+        val builder = Request.Builder().url(base + route).header("apikey",key)
+            .header("Authorization","Bearer ${session.access}").header("Cache-Control","no-store")
+        if (bytes != null) {
+            require(path.endsWith(".jpg") && com.kaporvia.android.data.photo.PhotoPolicy.jpeg(bytes))
+            builder.header("x-upsert","false").post(bytes.toRequestBody("image/jpeg".toMediaType()))
+        } else builder.get()
+        return client.newCall(builder.build()).execute().use { response ->
+            if (!response.isSuccessful) {
+                val code = runCatching {
+                    response.body?.byteStream()?.use { org.json.JSONObject(String(com.kaporvia.android.data.photo.bounded(it,16384),Charsets.UTF_8)).optString("error") }
+                }.getOrNull().orEmpty()
+                throw ApiFailure(response.code,code)
+            }
+            if (bytes != null) ByteArray(0) else response.body?.byteStream()?.use {
+                com.kaporvia.android.data.photo.bounded(it,com.kaporvia.android.data.photo.PhotoPolicy.MAX_BYTES)
+            } ?: throw IOException("Missing photo response")
+        }
+    }
     fun signOut(session: Session) { request("POST", "/auth/v1/logout?scope=local", session.access) }
 }

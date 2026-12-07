@@ -166,6 +166,20 @@ internal class AuthRepository private constructor(context: Context) {
             }
         }
     }
+    suspend fun photoRequest(owner: String, path: String, bytes: ByteArray? = null): ByteArray = io {
+        requireOwner(owner)
+        val active = current()
+        try { api.photo(active,path,bytes) }
+        catch (e: ApiFailure) {
+            if (e.status != 401) throw e
+            val fresh = refresh(active)
+            try { api.photo(fresh,path,bytes) }
+            catch (second: ApiFailure) {
+                if (second.status == 401) { invalid.value = owner; discardCache() }
+                throw second
+            }
+        }
+    }
     // Bound to the current account; no network call here. This enforces the offline cache
     // limit when the app stays open and before a local wardrobe mutation.
     fun localAccess(owner: String): Boolean {

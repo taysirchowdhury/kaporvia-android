@@ -5,6 +5,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.kaporvia.android.data.*
 import com.kaporvia.android.data.local.*
+import com.kaporvia.android.data.photo.*
+import com.kaporvia.android.auth.ApiFailure
+import android.graphics.Bitmap
+import android.graphics.Color
+import java.io.ByteArrayOutputStream
+import java.io.File
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.first
 import org.json.JSONArray
@@ -157,4 +163,94 @@ class WardrobeSyncTest {
         assertTrue(WardrobeWire.same(JSONObject().put("deleted_at","2026-01-01T00:00:00Z"),
             JSONObject().put("deleted_at","2026-01-01T06:00:00+06:00")))
     }
+    private class Objects : PhotoRemote {
+        val objects = mutableMapOf<String,ByteArray>()
+        var loseUploadResponse = false
+        var failUpload = false
+        var downloads = 0
+        override suspend fun upload(owner: String,path: String,bytes: ByteArray) {
+            PhotoPolicy.validateOwner(owner,path)
+            if (failUpload) throw SocketTimeoutException("Test upload unavailable")
+            if (objects.containsKey(path)) throw ApiFailure(409,"Duplicate")
+            objects[path] = bytes.copyOf()
+            if (loseUploadResponse) { loseUploadResponse = false; throw SocketTimeoutException("Test lost upload response") }
+        }
+        override suspend fun download(owner: String,path: String): ByteArray {
+            PhotoPolicy.validateOwner(owner,path)
+            downloads++
+            return objects.getValue(path).copyOf()
+        }
+    }
+    private fun image(color: Int): ByteArray {
+        val bitmap = Bitmap.createBitmap(64,48,Bitmap.Config.ARGB_8888)
+        return try {
+            bitmap.eraseColor(color)
+            ByteArrayOutputStream().also { check(bitmap.compress(Bitmap.CompressFormat.JPEG,90,it)) }.toByteArray()
+        } finally { bitmap.recycle() }
+    }
+    private fun clearTestPhotos(owner: String) { File(context.noBackupFilesDir,"wardrobe-photos/$owner").deleteRecursively() }
+    @Test fun photoUploadFailureDoesNotPublishReference() = runBlocking {
+        val owner = id(); val database = db(); val rows = Remote(owner); val objects = Objects(); val files = PhotoFiles(context)
+        val repo = WardrobeRepository(database,owner,files)
+        try {
+            val category = repo.createCategory("Tops","top")
+            val item = repo.createItem(ClothingDraft(category.id,"Photo item"),PhotoChange.Replace(image(Color.BLUE)))
+            val path = requireNotNull(item.photoStoragePath)
+            assertTrue(files.ready(owner,item.id,path))
+            val sync = WardrobeSync(rows,database,owner,PhotoSync(files,objects))
+            objects.failUpload = true
+            try { sync.run(); fail("Expected upload failure") } catch (_: SocketTimeoutException) { }
+            assertFalse(rows.tables["clothing_items"]?.containsKey(item.id) == true)
+            assertEquals(1,repo.pendingCount.first())
+            objects.failUpload = false
+            assertTrue(sync.run())
+            assertEquals(path,rows.tables.getValue("clothing_items").getValue(item.id).getString("photo_storage_path"))
+            assertEquals(0,repo.pendingCount.first())
+        } finally { repo.close(); clearTestPhotos(owner) }
+    }
+    @Test fun lostPhotoUploadResponseIsIdempotent() = runBlocking {
+        val owner = id(); val database = db(); val rows = Remote(owner); val objects = Objects(); val files = PhotoFiles(context)
+        val repo = WardrobeRepository(database,owner,files)
+        try {
+            val category = repo.createCategory("Tops","top")
+            val item = repo.createItem(ClothingDraft(category.id,"Photo"),PhotoChange.Replace(image(Color.RED)))
+            val sync = WardrobeSync(rows,database,owner,PhotoSync(files,objects))
+            objects.loseUploadResponse = true
+            try { sync.run(); fail("Expected lost response") } catch (_: SocketTimeoutException) { }
+            assertEquals(1,objects.objects.size)
+            assertTrue(sync.run())
+            assertEquals(1,objects.objects.size)
+            assertEquals(1,objects.downloads)
+            assertEquals(0,repo.pendingCount.first())
+            assertEquals(1,repo.getItem(item.id).serverRevision)
+        } finally { repo.close(); clearTestPhotos(owner) }
+    }
+    @Test fun replacementRemovalAndPrivateCacheRecovery() = runBlocking {
+        val owner = id(); val database = db(); val rows = Remote(owner); val objects = Objects(); val files = PhotoFiles(context)
+        val repo = WardrobeRepository(database,owner,files)
+        try {
+            val category = repo.createCategory("Tops","top")
+            val draft = ClothingDraft(category.id,"Photo")
+            val first = repo.createItem(draft,PhotoChange.Replace(image(Color.BLUE)))
+            val sync = WardrobeSync(rows,database,owner,PhotoSync(files,objects))
+            assertTrue(sync.run())
+            val replaced = repo.updateItem(first.id,draft,change=PhotoChange.Replace(image(Color.RED)))
+            assertNotEquals(first.photoStoragePath,replaced.photoStoragePath)
+            assertTrue(sync.run())
+            val path = requireNotNull(replaced.photoStoragePath)
+            assertArrayEquals(objects.objects.getValue(path),files.read(owner,first.id,path))
+            clearTestPhotos(owner)
+            assertFalse(files.ready(owner,first.id,path))
+            assertTrue(sync.run())
+            assertTrue(files.ready(owner,first.id,path))
+            assertArrayEquals(objects.objects.getValue(path),files.read(owner,first.id,path))
+            repo.updateItem(first.id,draft,change=PhotoChange.Remove)
+            assertTrue(sync.run())
+            assertNull(repo.getItem(first.id).photoStoragePath)
+            assertTrue(rows.tables.getValue("clothing_items").getValue(first.id).isNull("photo_storage_path"))
+            // Old objects are intentionally retained pending safe cleanup.
+            assertEquals(2,objects.objects.size)
+        } finally { repo.close(); clearTestPhotos(owner) }
+    }
+
 }

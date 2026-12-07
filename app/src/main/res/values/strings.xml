@@ -128,4 +128,17 @@
     <string name="wardrobe_no_pending">No pending changes</string>
     <string name="wardrobe_stale_item">This item changed. Close and reopen it before saving.</string>
     <string name="wardrobe_category_first">Create a category first, then add your clothing.</string>
+    <string name="wardrobe_camera">Camera</string>
+    <string name="wardrobe_gallery">Gallery</string>
+    <string name="wardrobe_remove_photo">Remove photo</string>
+    <string name="wardrobe_photo_preview">Clothing photo preview</string>
+    <string name="wardrobe_photo_invalid">Unable to use this photo. Choose another image.</string>
+    <string name="wardrobe_photo_unavailable">Photo unavailable</string>
+    <string name="wardrobe_pick_color">Choose color swatch</string>
+    <string-array name="wardrobe_palette_names">
+        <item>No swatch</item><item>Black</item><item>White</item><item>Gray</item><item>Beige</item><item>Brown</item><item>Navy</item><item>Blue</item><item>Olive</item><item>Green</item><item>Red</item><item>Pink</item><item>Purple</item><item>Yellow</item><item>Orange</item>
+    </string-array>
+    <string-array name="wardrobe_palette_hex">
+        <item></item><item>"#171717"</item><item>"#FFFFFF"</item><item>"#808080"</item><item>"#D6C5AF"</item><item>"#795548"</item><item>"#17284A"</item><item>"#2867B2"</item><item>"#687957"</item><item>"#28734A"</item><item>"#A83336"</item><item>"#D990A5"</item><item>"#79569C"</item><item>"#E2BC45"</item><item>"#D97736"</item>
+    </string-array>
 </resources>

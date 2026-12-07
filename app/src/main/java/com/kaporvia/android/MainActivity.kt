@@ -36,6 +36,7 @@ class MainActivity : AppCompatActivity() {
     private val model: AuthViewModel by viewModels()
     private val wardrobe: WardrobeViewModel by viewModels()
     private var wardrobeAdapter: WardrobeAdapter? = null
+    private val photos by lazy { com.kaporvia.android.data.photo.PhotoFiles(this) }
     private lateinit var wardrobeDialogs: WardrobeDialogs
     private var addOnHome = false
     private var rendered: Screen? = null
@@ -185,7 +186,7 @@ class MainActivity : AppCompatActivity() {
         host.findViewById<View>(R.id.wardrobe_empty_add).isEnabled = enabled
         host.findViewById<View>(R.id.sync_now).isEnabled = matching && !auth.busy && !data.busy
         val cats = data.categories.associate { it.id to it.name }
-        wardrobeAdapter?.submitList(items.map { WardrobeCard(it, cats[it.categoryId] ?: getString(R.string.wardrobe_category_archived)) })
+        wardrobeAdapter?.submitList(items.map { WardrobeCard(it, cats[it.categoryId] ?: getString(R.string.wardrobe_category_archived), photos.ready(it.userId,it.id,it.photoStoragePath)) })
         val work = data.work
         val latest = work.filter { it.state.isFinished }.maxByOrNull { it.outputData.getLong("completedAt", 0L) }
         text(R.id.wardrobe_sync_status).text = when {
@@ -232,7 +233,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             Screen.HOME -> {
-                wardrobeAdapter = WardrobeAdapter { openClothing(it) }
+                wardrobeAdapter = WardrobeAdapter(lifecycleScope) { openClothing(it) }
                 host.findViewById<RecyclerView>(R.id.wardrobe_grid).apply {
                     layoutManager = GridLayoutManager(this@MainActivity, 2)
                     adapter = wardrobeAdapter

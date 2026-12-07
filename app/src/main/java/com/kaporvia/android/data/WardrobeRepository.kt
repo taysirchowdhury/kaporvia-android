@@ -3,13 +3,15 @@ package com.kaporvia.android.data
 import android.content.Context
 import androidx.room.withTransaction
 import com.kaporvia.android.data.local.*
+import com.kaporvia.android.data.photo.*
 import java.time.Instant
 import java.util.UUID
 
 /** Local-only repository. Production caller must bind it to the authorized account and close on sign-out. */
 internal class WardrobeRepository internal constructor(
     private val database: WardrobeDatabase,
-    ownerId: String
+    ownerId: String,
+    private val photos: PhotoFiles? = null
 ) : AutoCloseable {
     private val owner = WardrobeRules.id(ownerId)
     private val dao = database.wardrobeDao()
@@ -57,11 +59,17 @@ internal class WardrobeRepository internal constructor(
         check(dao.updateCategory(old.copy(deletedAt = Instant.now().toString())) == 1)
         mark("category", old.id)
     }
-    suspend fun createItem(draft: ClothingDraft): ClothingItemEntity = database.withTransaction {
+    private fun photo(id: String, old: String?, change: PhotoChange): String? = when(change) {
+        PhotoChange.Keep -> old
+        PhotoChange.Remove -> null
+        is PhotoChange.Replace -> requireNotNull(photos).storeNew(owner,id,change.bytes)
+    }
+    suspend fun createItem(draft: ClothingDraft, change: PhotoChange = PhotoChange.Keep): ClothingItemEntity = database.withTransaction {
         val d = WardrobeRules.clothing(draft)
         category(d.categoryId)
-        val next = ClothingItemEntity(owner, newId(), d.categoryId, d.name,
-            d.primaryColor, d.colorHex, d.occasion, d.brand, d.notes)
+        val id = newId()
+        val next = ClothingItemEntity(owner, id, d.categoryId, d.name,
+            d.primaryColor, d.colorHex, d.occasion, d.brand, d.notes, photoStoragePath = photo(id,null,change))
         dao.insertItem(next)
         mark("item", next.id)
         next
@@ -72,13 +80,14 @@ internal class WardrobeRepository internal constructor(
                 serverCreatedAt = expected.serverCreatedAt, serverUpdatedAt = expected.serverUpdatedAt) != expected)
             throw WardrobeFailure(WardrobeIssue.STALE_ITEM)
     }
-    suspend fun updateItem(id: String, draft: ClothingDraft, expected: ClothingItemEntity? = null): ClothingItemEntity = database.withTransaction {
+    suspend fun updateItem(id: String, draft: ClothingDraft, expected: ClothingItemEntity? = null, change: PhotoChange = PhotoChange.Keep): ClothingItemEntity = database.withTransaction {
         val old = item(id)
         checkExpected(old, expected)
         val d = WardrobeRules.clothing(draft)
         category(d.categoryId)
         val next = old.copy(categoryId = d.categoryId, name = d.name, primaryColor = d.primaryColor,
-            colorHex = d.colorHex, occasion = d.occasion, brand = d.brand, notes = d.notes)
+            colorHex = d.colorHex, occasion = d.occasion, brand = d.brand, notes = d.notes,
+            photoStoragePath = photo(old.id,old.photoStoragePath,change))
         if (next != old) {
             check(dao.updateItem(next) == 1)
             mark("item", next.id)
@@ -88,13 +97,13 @@ internal class WardrobeRepository internal constructor(
     suspend fun deleteItem(id: String, expected: ClothingItemEntity? = null): Unit = database.withTransaction {
         val old = item(id)
         checkExpected(old, expected)
-        check(dao.updateItem(old.copy(deletedAt = Instant.now().toString())) == 1)
+        check(dao.updateItem(old.copy(deletedAt = Instant.now().toString(), photoStoragePath = null)) == 1)
         mark("item", old.id)
     }
     override fun close() = database.close()
 
     companion object {
         fun open(context: Context, authorizedOwner: String): WardrobeRepository =
-            WardrobeRepository(WardrobeDatabase.open(context, WardrobeRules.id(authorizedOwner)), authorizedOwner)
+            WardrobeRepository(WardrobeDatabase.open(context, WardrobeRules.id(authorizedOwner)), authorizedOwner, PhotoFiles(context))
     }
 }

@@ -27,7 +27,11 @@ class WardrobeWorker(context: Context, params: WorkerParameters) : CoroutineWork
             gate.withLock {
                 val db = WardrobeDatabase.open(applicationContext, owner)
                 try {
-                    val sync = WardrobeSync(AuthenticatedWardrobeRemote(AuthRepository.get(applicationContext)), db, owner)
+                    val auth = AuthRepository.get(applicationContext)
+                    val photos = com.kaporvia.android.data.photo.PhotoSync(
+                        com.kaporvia.android.data.photo.PhotoFiles(applicationContext),
+                        com.kaporvia.android.data.photo.AuthenticatedPhotoRemote(auth))
+                    val sync = WardrobeSync(AuthenticatedWardrobeRemote(auth), db, owner, photos)
                     var clean = sync.run()
                     // Catch edits arriving during the upload without unbounded work on a busy account.
                     repeat(2) { if (clean && db.wardrobeDao().pending(owner).isNotEmpty()) clean = sync.run() }
@@ -55,7 +59,7 @@ class WardrobeWorker(context: Context, params: WorkerParameters) : CoroutineWork
 internal object WardrobeWork {
     private val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
     fun name(owner: String) = "wardrobe-sync-$owner"
-    private fun periodic(owner: String) = "wardrobe-refresh-$owner"
+    fun periodic(owner: String) = "wardrobe-refresh-$owner"
     fun enqueue(context: Context, owner: String) {
         val manager = WorkManager.getInstance(context)
         val request = OneTimeWorkRequestBuilder<WardrobeWorker>().setConstraints(constraints)

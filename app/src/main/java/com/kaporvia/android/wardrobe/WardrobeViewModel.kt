@@ -9,6 +9,7 @@ import com.kaporvia.android.R
 import com.kaporvia.android.auth.AuthRepository
 import com.kaporvia.android.data.*
 import com.kaporvia.android.data.local.*
+import com.kaporvia.android.data.photo.PhotoChange
 import com.kaporvia.android.data.sync.WardrobeWork
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -42,8 +43,13 @@ internal class WardrobeViewModel(app: Application) : AndroidViewModel(app) {
                 withContext(Dispatchers.IO) {
                 val repository = WardrobeRepository.open(getApplication(), owner)
                 try {
-                    combine(repository.items, repository.categories, repository.pendingCount,
-                        WorkManager.getInstance(getApplication()).getWorkInfosForUniqueWorkFlow(WardrobeWork.name(owner))) { items, categories, pending, work ->
+                    val manager = WorkManager.getInstance(getApplication())
+                    val workInfo = combine(manager.getWorkInfosForUniqueWorkFlow(WardrobeWork.name(owner)),
+                        manager.getWorkInfosForUniqueWorkFlow(WardrobeWork.periodic(owner))) { immediate, periodic ->
+                        // Include running periodic work without presenting an idle recurring job as a queued edit.
+                        immediate + periodic.filter { it.state == WorkInfo.State.RUNNING }
+                    }
+                    combine(repository.items, repository.categories, repository.pendingCount, workInfo) { items, categories, pending, work ->
                         WardrobeState(owner, false, items, categories, pending, work)
                     }.collect { next ->
                         mutable.update { old -> if (old.owner == owner) next.copy(busy = old.busy, error = old.error) else old }
@@ -93,8 +99,8 @@ internal class WardrobeViewModel(app: Application) : AndroidViewModel(app) {
             if (mutable.value.owner == owner) result(failure)
         }
     }
-    fun save(owner: String, item: ClothingItemEntity?, draft: ClothingDraft, result: (Int?) -> Unit) = mutate(owner, { repo ->
-        if (item == null) repo.createItem(draft) else repo.updateItem(item.id, draft, item)
+    fun save(owner: String, item: ClothingItemEntity?, draft: ClothingDraft, change: PhotoChange = PhotoChange.Keep, result: (Int?) -> Unit) = mutate(owner, { repo ->
+        if (item == null) repo.createItem(draft,change) else repo.updateItem(item.id, draft, item,change)
     }, result)
     fun category(owner: String, name: String, slot: String, result: (Int?) -> Unit) = mutate(owner, { repo -> repo.createCategory(name, slot) }, result)
     fun delete(owner: String, item: ClothingItemEntity, result: (Int?) -> Unit) = mutate(owner, { repo -> repo.deleteItem(item.id, item) }, result)

@@ -1,6 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:fillViewport="true">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="22dp" android:paddingBottom="8dp">
+        <FrameLayout android:layout_width="match_parent" android:layout_height="180dp" android:background="@drawable/soft_panel" android:clipToOutline="true">
+            <TextView android:id="@+id/clothing_photo_hint" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:text="@string/wardrobe_no_photo" android:textAppearance="@style/Kaporvia.Body"/>
+            <ImageView android:id="@+id/clothing_photo_preview" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:contentDescription="@string/wardrobe_photo_preview" android:visibility="gone"/>
+        </FrameLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="8dp">
+            <com.google.android.material.button.MaterialButton android:id="@+id/clothing_camera" style="@style/Widget.Kaporvia.Secondary" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="@string/wardrobe_camera"/>
+            <com.google.android.material.button.MaterialButton android:id="@+id/clothing_gallery" style="@style/Widget.Kaporvia.Secondary" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="@string/wardrobe_gallery"/>
+        </LinearLayout>
+        <com.google.android.material.button.MaterialButton android:id="@+id/clothing_remove_photo" style="@style/Widget.Kaporvia.Secondary" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/wardrobe_remove_photo"/>
         <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Kaporvia.Field" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/wardrobe_name" android:layout_marginTop="10dp">
             <com.google.android.material.textfield.TextInputEditText android:id="@+id/clothing_name" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="textCapSentences" android:minLines="1"/>
         </com.google.android.material.textfield.TextInputLayout>
@@ -9,9 +18,7 @@
         <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Kaporvia.Field" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/wardrobe_color" android:layout_marginTop="10dp">
             <com.google.android.material.textfield.TextInputEditText android:id="@+id/clothing_color" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="textCapSentences" android:minLines="1"/>
         </com.google.android.material.textfield.TextInputLayout>
-        <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Kaporvia.Field" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/wardrobe_hex" android:layout_marginTop="10dp">
-            <com.google.android.material.textfield.TextInputEditText android:id="@+id/clothing_hex" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="textNoSuggestions" android:minLines="1"/>
-        </com.google.android.material.textfield.TextInputLayout>
+        <com.google.android.material.button.MaterialButton android:id="@+id/clothing_swatch" style="@style/Widget.Kaporvia.Secondary" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/wardrobe_pick_color" android:layout_marginTop="6dp"/>
         <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Kaporvia.Field" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/wardrobe_occasion" android:layout_marginTop="10dp">
             <com.google.android.material.textfield.TextInputEditText android:id="@+id/clothing_occasion" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="textCapSentences" android:minLines="1"/>
         </com.google.android.material.textfield.TextInputLayout>
