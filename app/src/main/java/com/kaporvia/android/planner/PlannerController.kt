@@ -32,6 +32,7 @@ import java.util.Locale
 
 internal class PlannerController(private val activity:AppCompatActivity,private val root:ViewGroup,private val model:WardrobeViewModel,
     private val accessRequired:()->Unit,private val requestPermission:()->Unit) {
+    private val packing = PackingController(activity, root, model, accessRequired)
     private var owner:String?=null
     private var enabled=false
     private var plans:List<CalendarPlanEntity> = emptyList()
@@ -58,7 +59,7 @@ internal class PlannerController(private val activity:AppCompatActivity,private 
     init {
         button(R.id.planner_prev).setOnClickListener { changeMonth(-1) }
         button(R.id.planner_next).setOnClickListener { changeMonth(1) }
-        button(R.id.planner_edit).setOnClickListener { if(enabled) edit(selected()) }
+        button(R.id.planner_edit).setOnClickListener { if(enabled) { packing.showCalendar(); edit(selected()) } }
         button(R.id.planner_delete).setOnClickListener { if(enabled) selected()?.let { confirmDelete(it) } }
         button(R.id.planner_permission).setOnClickListener { if(enabled) requestPermission() }
     }
@@ -66,6 +67,7 @@ internal class PlannerController(private val activity:AppCompatActivity,private 
         val next=account?.takeIf { it==data.owner }
         if(owner!=next) { close(); day=LocalDate.now(); month=YearMonth.from(day) }
         owner=next; enabled=next!=null && canEdit
+        packing.render(data, next, enabled)
         plans=if(next==null) emptyList() else PlannerRules.active(next,data.plans)
         outfits=if(next==null) emptyList() else data.outfits.filter { it.userId==next && it.deletedAt==null }
         val activeItems=data.items.filter { it.userId==next && it.deletedAt==null }.map { it.id }.toSet()
@@ -210,5 +212,6 @@ internal class PlannerController(private val activity:AppCompatActivity,private 
                 if(owner==id && enabled) model.deletePlan(id,plan) { done(it,R.string.planner_deleted) }
             }.create().also { it.show() }
     }
-    fun close() { enabled=false; owner=null; dialog?.dismiss(); picker?.dismiss(); dialog=null; picker=null; plans=emptyList(); outfits=emptyList(); eligible=emptyList(); key=emptyList() }
+    fun back(): Boolean = packing.back()
+    fun close() { packing.close(); enabled=false; owner=null; dialog?.dismiss(); picker?.dismiss(); dialog=null; picker=null; plans=emptyList(); outfits=emptyList(); eligible=emptyList(); key=emptyList() }
 }

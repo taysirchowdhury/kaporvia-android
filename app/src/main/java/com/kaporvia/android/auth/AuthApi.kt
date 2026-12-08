@@ -168,7 +168,7 @@ internal class AuthApi(private val base: String = BuildConfig.SUPABASE_URL,
     }
     // Only explicitly supported wardrobe tables may be accessed through this boundary.
     fun wardrobe(session: Session, method: String, table: String, query: String, body: JSONObject?): JSONArray {
-        require(table in setOf("clothing_categories", "clothing_items", "seasonal_collections", "collection_items", "outfits", "outfit_items", "calendar_plans"))
+        require(table in setOf("clothing_categories", "clothing_items", "seasonal_collections", "collection_items", "outfits", "outfit_items", "calendar_plans", "packing_lists", "packing_items"))
         require(method in setOf("GET", "POST", "PATCH"))
         return JSONArray(request(method, "/rest/v1/$table?$query", session.access, body,
             if (method == "GET") null else "return=representation"))

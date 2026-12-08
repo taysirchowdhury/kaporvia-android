@@ -22,6 +22,8 @@ internal class WardrobeRepository internal constructor(
     val outfits = dao.observeOutfits(owner)
     val outfitItems = dao.observeOutfitItems(owner)
     val plans = dao.observePlans(owner)
+    val packingLists = dao.observePackingLists(owner)
+    val packingItems = dao.observePackingItems(owner)
     val pendingCount = dao.observePendingCount(owner)
 
     private fun newId() = UUID.randomUUID().toString()
@@ -114,6 +116,7 @@ internal class WardrobeRepository internal constructor(
         // Keep the garment tombstone and archive its active collection links atomically.
         for (link in dao.membershipsOfItem(owner, old.id)) archiveLink(link)
         for (link in dao.outfitsOfItem(owner,old.id)) archiveOutfitLink(link)
+        for (entry in dao.packingItemsOfClothing(owner, old.id)) archivePackingItem(entry)
     }
     private suspend fun archiveLink(link: CollectionItemEntity) {
         dao.upsertMembership(link.copy(deletedAt = Instant.now().toString()))
@@ -234,6 +237,59 @@ internal class WardrobeRepository internal constructor(
         mark("plan",plan.id)
     }
     suspend fun deletePlan(expected:CalendarPlanEntity):Unit=database.withTransaction { archivePlan(checkedPlan(expected)) }
+    private suspend fun activeTrip(id: String): PackingListEntity =
+        dao.findPackingList(owner, WardrobeRules.id(id))?.takeIf { it.deletedAt == null }
+            ?: throw WardrobeFailure(WardrobeIssue.PACKING_MISSING)
+    private suspend fun checkedTrip(expected: PackingListEntity): PackingListEntity {
+        if (expected.userId != owner) throw WardrobeFailure(WardrobeIssue.PACKING_MISSING)
+        val current = activeTrip(expected.id)
+        if (!PackingRules.same(current, expected)) throw WardrobeFailure(WardrobeIssue.PACKING_STALE)
+        return current
+    }
+    suspend fun savePackingList(expected: PackingListEntity?, draft: PackingDraft): PackingListEntity = database.withTransaction {
+        val old = expected?.let { checkedTrip(it) }
+        val d = PackingRules.normalize(draft)
+        val next = (old ?: PackingListEntity(owner, newId(), d.title)).copy(title = d.title,
+            startDate = d.startDate, endDate = d.endDate, notes = d.notes)
+        if (next != old) { dao.upsertPackingList(next); mark("packing_list", next.id) }
+        next
+    }
+    suspend fun addPackingItems(tripId: String, itemIds: Set<String>): Unit = database.withTransaction {
+        val trip = activeTrip(tripId)
+        // Validate all requested garments before any write. Repeated selection is idempotent.
+        for (id in itemIds) item(id)
+        val existing = dao.activePackingItems(owner, trip.id).map { it.clothingItemId }.toSet()
+        for (id in itemIds - existing) {
+            val entry = PackingItemEntity(owner, newId(), trip.id, id)
+            dao.upsertPackingItem(entry); mark("packing_item", entry.id)
+        }
+    }
+    private suspend fun checkedPackingItem(expected: PackingItemEntity): PackingItemEntity {
+        if (expected.userId != owner) throw WardrobeFailure(WardrobeIssue.PACKING_MISSING)
+        val current = dao.findPackingItem(owner, WardrobeRules.id(expected.id))?.takeIf { it.deletedAt == null }
+            ?: throw WardrobeFailure(WardrobeIssue.PACKING_MISSING)
+        activeTrip(current.packingListId); item(current.clothingItemId)
+        if (!PackingRules.same(current, expected)) throw WardrobeFailure(WardrobeIssue.PACKING_STALE)
+        return current
+    }
+    suspend fun setPacked(expected: PackingItemEntity, packed: Boolean): Unit = database.withTransaction {
+        val old = checkedPackingItem(expected)
+        if (old.isPacked != packed) {
+            val next = old.copy(isPacked = packed, packedAt = if (packed) Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS).toString() else null)
+            dao.upsertPackingItem(next); mark("packing_item", next.id)
+        }
+    }
+    private suspend fun archivePackingItem(entry: PackingItemEntity) {
+        dao.upsertPackingItem(entry.copy(deletedAt = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS).toString()))
+        mark("packing_item", entry.id)
+    }
+    suspend fun removePackingItem(expected: PackingItemEntity): Unit = database.withTransaction { archivePackingItem(checkedPackingItem(expected)) }
+    suspend fun deletePackingList(expected: PackingListEntity): Unit = database.withTransaction {
+        val old = checkedTrip(expected)
+        for (entry in dao.activePackingItems(owner, old.id)) archivePackingItem(entry)
+        dao.upsertPackingList(old.copy(deletedAt = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS).toString()))
+        mark("packing_list", old.id)
+    }
     override fun close() = database.close()
 
     companion object {

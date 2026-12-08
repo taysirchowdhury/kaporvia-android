@@ -29,7 +29,9 @@ internal data class WardrobeState(
     val outfits: List<OutfitEntity> = emptyList(),
     val outfitItems: List<OutfitItemEntity> = emptyList(),
     val studio: StudioState = StudioState(),
-    val plans: List<CalendarPlanEntity> = emptyList()
+    val plans: List<CalendarPlanEntity> = emptyList(),
+    val packingLists: List<PackingListEntity> = emptyList(),
+    val packingItems: List<PackingItemEntity> = emptyList()
 )
 
 internal class WardrobeViewModel(app: Application) : AndroidViewModel(app) {
@@ -64,7 +66,9 @@ internal class WardrobeViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     combine(collectionData, repository.outfits, repository.outfitItems) { data, outfits, links ->
                         data.copy(outfits = outfits, outfitItems = links)
-                    }.combine(repository.plans) { data,plans -> data.copy(plans=plans) }.collect { next ->
+                    }.combine(repository.plans) { data,plans -> data.copy(plans=plans) }
+                    .combine(repository.packingLists) { data, trips -> data.copy(packingLists=trips) }
+                    .combine(repository.packingItems) { data, entries -> data.copy(packingItems=entries) }.collect { next ->
                         mutable.update { old -> if (old.owner == owner) next.copy(busy = old.busy, error = old.error, filter = old.filter, studio = old.studio) else old }
                     }
                 } finally { repository.close() }
@@ -102,6 +106,9 @@ internal class WardrobeViewModel(app: Application) : AndroidViewModel(app) {
             WardrobeIssue.PLAN_MISSING -> R.string.planner_missing
             WardrobeIssue.STALE_PLAN -> R.string.planner_stale
             WardrobeIssue.PLAN_DATE_USED -> R.string.planner_date_used
+            WardrobeIssue.INVALID_TRIP_DATE -> R.string.packing_date_error
+            WardrobeIssue.PACKING_MISSING -> R.string.packing_missing
+            WardrobeIssue.PACKING_STALE -> R.string.packing_stale
             else -> R.string.wardrobe_invalid_field
         }
         else -> R.string.generic_error
@@ -178,5 +185,10 @@ internal class WardrobeViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun savePlan(owner:String,expected:CalendarPlanEntity?,draft:PlanDraft,result:(Int?)->Unit)=mutate(owner,{ it.savePlan(expected,draft) },result)
     fun deletePlan(owner:String,expected:CalendarPlanEntity,result:(Int?)->Unit)=mutate(owner,{ it.deletePlan(expected) },result)
+    fun savePackingList(owner: String, expected: PackingListEntity?, draft: PackingDraft, result: (Int?) -> Unit) = mutate(owner, { it.savePackingList(expected, draft) }, result)
+    fun addPackingItems(owner: String, tripId: String, ids: Set<String>, result: (Int?) -> Unit) = mutate(owner, { it.addPackingItems(tripId, ids) }, result)
+    fun setPacked(owner: String, expected: PackingItemEntity, packed: Boolean, result: (Int?) -> Unit) = mutate(owner, { it.setPacked(expected, packed) }, result)
+    fun removePackingItem(owner: String, expected: PackingItemEntity, result: (Int?) -> Unit) = mutate(owner, { it.removePackingItem(expected) }, result)
+    fun deletePackingList(owner: String, expected: PackingListEntity, result: (Int?) -> Unit) = mutate(owner, { it.deletePackingList(expected) }, result)
     fun delete(owner: String, item: ClothingItemEntity, result: (Int?) -> Unit) = mutate(owner, { repo -> repo.deleteItem(item.id, item) }, result)
 }

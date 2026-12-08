@@ -68,6 +68,13 @@ class WardrobeSyncTest {
                     old.getString("outfit_id")==row.getString("outfit_id") && (old.getString("clothing_item_id")==row.getString("clothing_item_id") ||
                         (old.getString("slot")==row.getString("slot") && old.getInt("slot_position")==row.getInt("slot_position"))) })
             }
+            if (table=="packing_items") {
+                require(row.getBoolean("is_packed") == !row.isNull("packed_at"))
+                require(tables["packing_lists"]?.containsKey(row.getString("packing_list_id")) == true)
+                require(tables["clothing_items"]?.containsKey(row.getString("clothing_item_id")) == true)
+                if (row.isNull("deleted_at") && rows.values.any { old -> old.getString("id")!=row.getString("id") && old.isNull("deleted_at") &&
+                    old.getString("packing_list_id")==row.getString("packing_list_id") && old.getString("clothing_item_id")==row.getString("clothing_item_id") }) throw ApiFailure(409,"23505")
+            }
             row.put("updated_at", "2026-01-01T00:00:00+00:00")
             rows[row.getString("id")] = row
             writes++
@@ -393,5 +400,69 @@ class WardrobeSyncTest {
             assertTrue(WardrobeSync(remote,second,owner).run()); assertTrue(second.wardrobeDao().observePlans(owner).first().isEmpty())
             assertEquals(1,repo.outfits.first().size)
         } finally { repo.close(); second.close() }
+    }
+    @Test fun packingRoundTripReaddAndTombstones() = runBlocking {
+        val owner=id(); val remote=Remote(owner); val database=db(); val second=db(); val repo=WardrobeRepository(database,owner)
+        try {
+            val cat=repo.createCategory("Tops","top"); val item=repo.createItem(ClothingDraft(cat.id,"Shirt"))
+            val trip=repo.savePackingList(null,PackingDraft("Trip","2026-12-20","2026-12-24","Notes"))
+            repo.addPackingItems(trip.id,setOf(item.id)); val original=repo.packingItems.first().single()
+            val sync=WardrobeSync(remote,database,owner); assertTrue(sync.run())
+            val current=database.wardrobeDao().findPackingItem(owner,original.id)!!; repo.setPacked(current,true)
+            assertTrue(sync.run()); assertTrue(WardrobeSync(remote,second,owner).run())
+            val remoteEntry=second.wardrobeDao().findPackingItem(owner,original.id)!!
+            assertTrue(remoteEntry.isPacked); assertNotNull(remoteEntry.packedAt)
+            assertEquals("Notes",second.wardrobeDao().findPackingList(owner,trip.id)!!.notes)
+            repo.removePackingItem(database.wardrobeDao().findPackingItem(owner,original.id)!!)
+            repo.addPackingItems(trip.id,setOf(item.id)); assertTrue(sync.run())
+            assertFalse(remote.tables.getValue("packing_items").getValue(original.id).isNull("deleted_at"))
+            val replacement=repo.packingItems.first().single(); assertFalse(replacement.isPacked)
+            repo.deletePackingList(database.wardrobeDao().findPackingList(owner,trip.id)!!); assertTrue(sync.run())
+            assertFalse(remote.tables.getValue("packing_lists").getValue(trip.id).isNull("deleted_at"))
+            assertTrue(WardrobeSync(remote,second,owner).run()); assertTrue(second.wardrobeDao().observePackingItems(owner).first().isEmpty())
+            assertNotNull(second.wardrobeDao().findItem(owner,item.id)); assertEquals(0,repo.pendingCount.first())
+        } finally { repo.close(); second.close() }
+    }
+    @Test fun packingLostResponseAndRevisionConflictPreservePendingChange() = runBlocking {
+        val owner=id(); val remote=Remote(owner); val database=db(); val repo=WardrobeRepository(database,owner)
+        try {
+            val cat=repo.createCategory("Tops","top"); val item=repo.createItem(ClothingDraft(cat.id,"Shirt"))
+            val trip=repo.savePackingList(null,PackingDraft("Trip")); repo.addPackingItems(trip.id,setOf(item.id))
+            val sync=WardrobeSync(remote,database,owner)
+            remote.afterWrite={ table,_ -> if(table=="packing_items") remote.loseResponse=true }
+            try { sync.run(); fail("Expected lost response") } catch (_: SocketTimeoutException) { }
+            remote.afterWrite=null; assertTrue(sync.run()); assertEquals(1,remote.tables.getValue("packing_items").size)
+            val entry=repo.packingItems.first().single(); repo.setPacked(entry,true)
+            remote.tables.getValue("packing_items").getValue(entry.id).put("revision",entry.serverRevision!!+1)
+            assertFalse(sync.run()); assertTrue(repo.packingItems.first().single().isPacked)
+            assertFalse(remote.tables.getValue("packing_items").getValue(entry.id).getBoolean("is_packed"))
+            assertNotNull(database.wardrobeDao().pendingRecord(owner,"packing_item",entry.id))
+        } finally { repo.close() }
+    }
+    @Test fun remoteGarmentTombstoneArchivesPackingReference() = runBlocking {
+        val owner=id(); val remote=Remote(owner); val database=db(); val repo=WardrobeRepository(database,owner)
+        try {
+            val cat=repo.createCategory("Tops","top"); val item=repo.createItem(ClothingDraft(cat.id,"Shirt"))
+            val trip=repo.savePackingList(null,PackingDraft("Trip")); repo.addPackingItems(trip.id,setOf(item.id))
+            val sync=WardrobeSync(remote,database,owner); assertTrue(sync.run()); val entry=repo.packingItems.first().single()
+            remote.tables.getValue("clothing_items").getValue(item.id).put("deleted_at","2026-12-08T00:00:00+00:00").put("revision",2)
+            assertTrue(sync.run()); assertTrue(repo.packingItems.first().isEmpty())
+            assertFalse(remote.tables.getValue("packing_items").getValue(entry.id).isNull("deleted_at")); assertEquals(0,repo.pendingCount.first())
+        } finally { repo.close() }
+    }
+    @Test fun concurrentPackingDuplicatesRemainPendingAndCanBeResolved() = runBlocking {
+        val owner=id(); val remote=Remote(owner); val first=db(); val second=db(); val a=WardrobeRepository(first,owner); val b=WardrobeRepository(second,owner)
+        try {
+            val cat=a.createCategory("Tops","top"); val item=a.createItem(ClothingDraft(cat.id,"Shirt"))
+            val trip=a.savePackingList(null,PackingDraft("Trip")); val syncA=WardrobeSync(remote,first,owner); val syncB=WardrobeSync(remote,second,owner)
+            assertTrue(syncA.run()); assertTrue(syncB.run())
+            a.addPackingItems(trip.id,setOf(item.id)); b.addPackingItems(trip.id,setOf(item.id))
+            val pending=b.packingItems.first().single(); assertTrue(syncA.run()); assertFalse(syncB.run())
+            assertEquals(2,b.packingItems.first().size); assertNotNull(second.wardrobeDao().pendingRecord(owner,"packing_item",pending.id))
+            assertEquals(0 to 1,PackingRules.progress(b.packingItems.first()))
+            b.removePackingItem(second.wardrobeDao().findPackingItem(owner,pending.id)!!); assertTrue(syncB.run())
+            assertEquals(1,b.packingItems.first().size); assertEquals(0,b.pendingCount.first())
+            assertEquals(1,remote.tables.getValue("packing_items").values.count { it.isNull("deleted_at") })
+        } finally { a.close(); b.close() }
     }
 }

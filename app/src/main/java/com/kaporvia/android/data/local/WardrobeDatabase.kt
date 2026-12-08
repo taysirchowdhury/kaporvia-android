@@ -9,8 +9,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import java.util.UUID
 
 @Database(
-    entities = [ClothingCategoryEntity::class, ClothingItemEntity::class, PendingMutation::class, CollectionEntity::class, CollectionItemEntity::class, OutfitEntity::class, OutfitItemEntity::class, CalendarPlanEntity::class],
-    version = 5,
+    entities = [ClothingCategoryEntity::class, ClothingItemEntity::class, PendingMutation::class, CollectionEntity::class, CollectionItemEntity::class, OutfitEntity::class, OutfitItemEntity::class, CalendarPlanEntity::class, PackingListEntity::class, PackingItemEntity::class],
+    version = 6,
     exportSchema = true
 )
 internal abstract class WardrobeDatabase : RoomDatabase() {
@@ -53,6 +53,16 @@ internal abstract class WardrobeDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `packing_lists` (`userId` TEXT NOT NULL, `id` TEXT NOT NULL, `title` TEXT NOT NULL, `startDate` TEXT, `endDate` TEXT, `notes` TEXT, `serverRevision` INTEGER, `serverCreatedAt` TEXT, `serverUpdatedAt` TEXT, `deletedAt` TEXT, PRIMARY KEY(`userId`, `id`))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_packing_lists_userId_startDate` ON `packing_lists` (`userId`, `startDate`)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `packing_items` (`userId` TEXT NOT NULL, `id` TEXT NOT NULL, `packingListId` TEXT NOT NULL, `clothingItemId` TEXT NOT NULL, `isPacked` INTEGER NOT NULL, `packedAt` TEXT, `serverRevision` INTEGER, `serverCreatedAt` TEXT, `serverUpdatedAt` TEXT, `deletedAt` TEXT, PRIMARY KEY(`userId`, `id`), FOREIGN KEY(`userId`, `packingListId`) REFERENCES `packing_lists`(`userId`, `id`) ON UPDATE NO ACTION ON DELETE NO ACTION, FOREIGN KEY(`userId`, `clothingItemId`) REFERENCES `clothing_items`(`userId`, `id`) ON UPDATE NO ACTION ON DELETE NO ACTION)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_packing_items_userId_packingListId` ON `packing_items` (`userId`, `packingListId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_packing_items_userId_clothingItemId` ON `packing_items` (`userId`, `clothingItemId`)")
+            }
+        }
+
         // Caller must supply the authenticated account ID, and own/close the instance.
         // No destructive migration fallback: preserve users' data when upgrading.
         internal fun databaseName(ownerId: String): String {
@@ -66,6 +76,6 @@ internal abstract class WardrobeDatabase : RoomDatabase() {
                 context.applicationContext,
                 WardrobeDatabase::class.java,
                 databaseName(ownerId)
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).enableMultiInstanceInvalidation().build()
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).enableMultiInstanceInvalidation().build()
     }
 }

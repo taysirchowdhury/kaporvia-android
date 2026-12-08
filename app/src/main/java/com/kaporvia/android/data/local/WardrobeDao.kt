@@ -126,4 +126,23 @@ internal interface WardrobeDao {
     suspend fun plansOfOutfit(owner:String,id:String):List<CalendarPlanEntity>
     @Upsert
     suspend fun upsertPlan(plan:CalendarPlanEntity)
+
+    @Query("SELECT * FROM packing_lists WHERE userId=:owner AND deletedAt IS NULL ORDER BY startDate IS NULL, startDate, title COLLATE NOCASE, id")
+    fun observePackingLists(owner: String): Flow<List<PackingListEntity>>
+    @Query("SELECT * FROM packing_items WHERE userId=:owner AND deletedAt IS NULL ORDER BY id")
+    fun observePackingItems(owner: String): Flow<List<PackingItemEntity>>
+    @Query("SELECT * FROM packing_lists WHERE userId=:owner AND id=:id LIMIT 1")
+    suspend fun findPackingList(owner: String, id: String): PackingListEntity?
+    @Query("SELECT * FROM packing_items WHERE userId=:owner AND id=:id LIMIT 1")
+    suspend fun findPackingItem(owner: String, id: String): PackingItemEntity?
+    @Query("SELECT * FROM packing_items WHERE userId=:owner AND packingListId=:id AND deletedAt IS NULL")
+    suspend fun activePackingItems(owner: String, id: String): List<PackingItemEntity>
+    @Query("SELECT * FROM packing_items WHERE userId=:owner AND clothingItemId=:id AND deletedAt IS NULL")
+    suspend fun packingItemsOfClothing(owner: String, id: String): List<PackingItemEntity>
+    @Query("SELECT p.* FROM packing_items p JOIN packing_lists l ON p.userId=l.userId AND p.packingListId=l.id JOIN clothing_items c ON p.userId=c.userId AND p.clothingItemId=c.id WHERE p.userId=:owner AND p.deletedAt IS NULL AND (l.deletedAt IS NOT NULL OR c.deletedAt IS NOT NULL)")
+    suspend fun orphanedPackingItems(owner: String): List<PackingItemEntity>
+    @Upsert
+    suspend fun upsertPackingList(trip: PackingListEntity)
+    @Upsert
+    suspend fun upsertPackingItem(entry: PackingItemEntity)
 }

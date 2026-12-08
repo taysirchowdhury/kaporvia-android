@@ -10,6 +10,11 @@
   <TextView android:id="@id/offline_notice" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/offline_notice" android:textAppearance="@style/Kaporvia.Body" android:visibility="gone"/>
   <com.google.android.material.button.MaterialButton android:id="@id/reconnect_account" style="@style/Widget.Kaporvia.Link" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/reconnect_account" android:visibility="gone"/>
   <TextView android:id="@id/wardrobe_sync_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:textAppearance="@style/Kaporvia.Body" android:accessibilityLiveRegion="polite"/>
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="8dp" android:layout_marginBottom="8dp">
+   <com.google.android.material.button.MaterialButton android:id="@+id/planner_calendar_tab" style="@style/Widget.Kaporvia.Secondary" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:layout_marginEnd="4dp" android:text="@string/packing_calendar_tab" android:paddingHorizontal="6dp" android:textSize="13sp"/>
+   <com.google.android.material.button.MaterialButton android:id="@+id/planner_packing_tab" style="@style/Widget.Kaporvia.Secondary" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:layout_marginStart="4dp" android:text="@string/packing_tab" android:paddingHorizontal="6dp" android:textSize="13sp"/>
+  </LinearLayout>
+  <LinearLayout android:id="@+id/planner_calendar_content" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
   <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="12dp">
    <com.google.android.material.button.MaterialButton android:id="@+id/planner_prev" style="@style/Widget.Kaporvia.Link" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/planner_prev"/>
    <TextView android:id="@+id/planner_month" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:gravity="center" android:textColor="@color/ink" android:textSize="18sp" android:fontFamily="serif"/>
@@ -24,5 +29,7 @@
   <com.google.android.material.button.MaterialButton android:id="@+id/planner_permission" style="@style/Widget.Kaporvia.Secondary" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/planner_permission"/>
   <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/planner_upcoming" android:textColor="@color/ink" android:textSize="22sp" android:fontFamily="serif" android:layout_marginTop="16dp"/>
   <LinearLayout android:id="@+id/planner_list" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingBottom="16dp"/>
+  </LinearLayout>
+  <include layout="@layout/panel_packing"/>
  </LinearLayout>
 </ScrollView>

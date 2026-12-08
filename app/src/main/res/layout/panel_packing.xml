@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/packing_content" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
+    <LinearLayout android:id="@+id/packing_overview" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/packing_trips" android:fontFamily="serif" android:textSize="24sp" android:textColor="@color/ink"/>
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/packing_intro" android:textAppearance="@style/Kaporvia.Body" android:paddingBottom="8dp"/>
+        <com.google.android.material.button.MaterialButton android:id="@+id/packing_new" style="@style/Widget.Kaporvia.Primary" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/packing_new"/>
+        <LinearLayout android:id="@+id/packing_trips" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingBottom="16dp"/>
+    </LinearLayout>
+    <LinearLayout android:id="@+id/packing_detail" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
+        <com.google.android.material.button.MaterialButton android:id="@+id/packing_back" style="@style/Widget.Kaporvia.Link" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/packing_back"/>
+        <TextView android:id="@+id/packing_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:fontFamily="serif" android:textColor="@color/ink" android:textSize="28sp"/>
+        <TextView android:id="@+id/packing_dates" android:layout_width="match_parent" android:layout_height="wrap_content" android:textAppearance="@style/Kaporvia.Body"/>
+        <TextView android:id="@+id/packing_notes" android:layout_width="match_parent" android:layout_height="wrap_content" android:textAppearance="@style/Kaporvia.Body" android:paddingBottom="8dp"/>
+        <TextView android:id="@+id/packing_progress_text" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/accent" android:accessibilityLiveRegion="polite" android:paddingVertical="8dp"/>
+        <com.google.android.material.progressindicator.LinearProgressIndicator android:id="@+id/packing_progress" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="100"/>
+        <com.google.android.material.button.MaterialButton android:id="@+id/packing_add_clothing" style="@style/Widget.Kaporvia.Primary" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="@string/packing_add_clothing"/>
+        <LinearLayout android:id="@+id/packing_entries" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"/>
+        <com.google.android.material.button.MaterialButton android:id="@+id/packing_edit" style="@style/Widget.Kaporvia.Secondary" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="@string/packing_edit"/>
+        <com.google.android.material.button.MaterialButton android:id="@+id/packing_delete" style="@style/Widget.Kaporvia.Link" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/packing_delete"/>
+    </LinearLayout>
+</LinearLayout>

@@ -81,6 +81,7 @@ class MainActivity : AppCompatActivity() {
             override fun handleOnBackPressed() {
                 val state = model.state.value
                 if (state.busy || wardrobe.state.value.busy) return
+                if (state.screen == Screen.PLANNER && plannerController?.back() == true) return
                 when (state.screen) {
                     Screen.LOGIN, Screen.REGISTER -> model.navigate(Screen.WELCOME)
                     Screen.PROFILE -> model.navigate(Screen.ACCOUNT)
@@ -122,7 +123,7 @@ class MainActivity : AppCompatActivity() {
     private fun quickAdd() {
         val owner = model.state.value.account?.userId ?: return
         if (!canCreate(owner)) return
-        val labels = intArrayOf(R.string.add_clothing, R.string.collection_new, R.string.studio_new, R.string.nav_schedule_label)
+        val labels = intArrayOf(R.string.add_clothing, R.string.collection_new, R.string.studio_new, R.string.nav_schedule_label, R.string.packing_new)
         quickAddDialog?.dismiss()
         quickAddDialog = MaterialAlertDialogBuilder(this).setTitle(R.string.nav_create_title)
             .setItems(labels.map { getString(it) }.toTypedArray()) { _, which ->
@@ -131,6 +132,7 @@ class MainActivity : AppCompatActivity() {
                     1 -> openCollection(null)
                     2 -> launchCreation(owner, Screen.STUDIO, R.id.studio_new)
                     3 -> launchCreation(owner, Screen.PLANNER, R.id.planner_edit)
+                    4 -> launchCreation(owner, Screen.PLANNER, R.id.packing_new)
                 }
             }.setNegativeButton(R.string.cancel, null).create()
         quickAddDialog?.show()

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="packing_calendar_tab">Outfit calendar</string>
+    <string name="packing_tab">Packing lists</string>
+    <string name="packing_trips">Your trips</string>
+    <string name="packing_intro">Prepare your wardrobe for every journey.</string>
+    <string name="packing_new">New trip</string>
+    <string name="packing_back">All trips</string>
+    <string name="packing_edit">Edit trip</string>
+    <string name="packing_delete">Delete trip</string>
+    <string name="packing_delete_body">Delete this trip and its checklist? Your wardrobe clothing will stay unchanged.</string>
+    <string name="packing_add_clothing">Add clothing</string>
+    <string name="packing_title_hint">Trip name</string>
+    <string name="packing_start_hint">Departure date (optional)</string>
+    <string name="packing_end_hint">Return date (optional)</string>
+    <string name="packing_notes_hint">Notes (optional)</string>
+    <string name="packing_clear_date">Clear date</string>
+    <string name="packing_clear_date_for">Clear %1$s</string>
+    <string name="packing_date_error">Choose valid travel dates. The return date cannot precede departure.</string>
+    <string name="packing_missing">This trip or checklist item is no longer available.</string>
+    <string name="packing_stale">This record changed. Close the editor and reopen it.</string>
+    <string name="packing_empty">No trips yet. Create a trip to start your packing checklist.</string>
+    <string name="packing_empty_items">Your checklist is empty. Add clothing from your wardrobe.</string>
+    <string name="packing_no_dates">Dates not set</string>
+    <string name="packing_start_only">From %1$s</string>
+    <string name="packing_end_only">Until %1$s</string>
+    <string name="packing_date_range">%1$s – %2$s</string>
+    <string name="packing_progress_label">%1$d / %2$d packed</string>
+    <string name="packing_search_hint">Search clothing</string>
+    <string name="packing_no_available">No more matching clothing to add.</string>
+    <string name="packing_selected">Selected: %1$d</string>
+    <string name="packing_remove">Remove</string>
+    <string name="packing_remove_description">Remove %1$s from checklist</string>
+    <string name="packing_remove_body">Remove this garment from the checklist? It will stay in your wardrobe.</string>
+    <string name="packing_saved">Trip saved</string>
+    <string name="packing_conflicting_items">Multiple synchronized entries refer to the same garment. Remove the duplicate entries to resolve the conflict.</string>
+</resources>
