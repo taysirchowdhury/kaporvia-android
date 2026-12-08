@@ -35,6 +35,7 @@ class WardrobeWorker(context: Context, params: WorkerParameters) : CoroutineWork
                     var clean = sync.run()
                     // Catch edits arriving during the upload without unbounded work on a busy account.
                     repeat(2) { if (clean && db.wardrobeDao().pending(owner).isNotEmpty()) clean = sync.run() }
+                    runCatching { com.kaporvia.android.planner.ReminderWork.enqueueReconcile(applicationContext,owner) }
                     // A conflict is a completed run, not a transport retry; keep pending data.
                     if (clean) Result.success(workDataOf("completedAt" to System.currentTimeMillis()))
                     else Result.success(workDataOf("issue" to "conflict", "completedAt" to System.currentTimeMillis()))
@@ -74,9 +75,11 @@ internal object WardrobeWork {
             .setInputData(workDataOf("owner" to owner)).build()
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(periodic(owner), ExistingPeriodicWorkPolicy.KEEP, periodicRequest)
         enqueue(context, owner)
+        com.kaporvia.android.planner.ReminderWork.enqueueReconcile(context,owner)
     }
     fun stop(context: Context, owner: String) {
         WorkManager.getInstance(context).cancelUniqueWork(name(owner))
         WorkManager.getInstance(context).cancelUniqueWork(periodic(owner))
+        com.kaporvia.android.planner.ReminderWork.stop(context,owner)
     }
 }

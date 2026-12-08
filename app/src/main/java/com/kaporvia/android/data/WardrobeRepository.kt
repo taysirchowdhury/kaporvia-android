@@ -21,6 +21,7 @@ internal class WardrobeRepository internal constructor(
     val memberships = dao.observeMemberships(owner)
     val outfits = dao.observeOutfits(owner)
     val outfitItems = dao.observeOutfitItems(owner)
+    val plans = dao.observePlans(owner)
     val pendingCount = dao.observePendingCount(owner)
 
     private fun newId() = UUID.randomUUID().toString()
@@ -204,9 +205,35 @@ internal class WardrobeRepository internal constructor(
     suspend fun deleteOutfit(expected: OutfitSnapshot): Unit = database.withTransaction {
         val old=checkOutfit(expected)
         for (link in dao.activeOutfitItems(owner,old.id)) archiveOutfitLink(link)
+        for (plan in dao.plansOfOutfit(owner,old.id)) archivePlan(plan)
         dao.upsertOutfit(old.copy(deletedAt=Instant.now().toString()))
         mark("outfit",old.id)
     }
+    private suspend fun checkedPlan(expected:CalendarPlanEntity):CalendarPlanEntity {
+        if(expected.userId!=owner) throw WardrobeFailure(WardrobeIssue.PLAN_MISSING)
+        val old=dao.findPlan(owner,WardrobeRules.id(expected.id))?.takeIf { it.deletedAt==null }
+            ?: throw WardrobeFailure(WardrobeIssue.PLAN_MISSING)
+        if(!PlannerRules.same(old,expected)) throw WardrobeFailure(WardrobeIssue.STALE_PLAN)
+        return old
+    }
+    suspend fun savePlan(expected:CalendarPlanEntity?,draft:PlanDraft):CalendarPlanEntity=database.withTransaction {
+        val old=expected?.let { checkedPlan(it) }
+        val d=PlannerRules.normalize(draft,Instant.now(),java.time.ZoneId.systemDefault(),old)
+        val outfit=dao.findOutfit(owner,d.outfitId)?.takeIf { it.deletedAt==null }
+            ?: throw WardrobeFailure(WardrobeIssue.OUTFIT_MISSING)
+        if(dao.activeOutfitItems(owner,outfit.id).none { link -> dao.findItem(owner,link.clothingItemId)?.let { it.deletedAt==null }==true })
+            throw WardrobeFailure(WardrobeIssue.INVALID_OUTFIT)
+        val date=d.date.toString()
+        if(dao.planForDay(owner,date)?.let { it.id!=old?.id }==true) throw WardrobeFailure(WardrobeIssue.PLAN_DATE_USED)
+        val next=(old ?: CalendarPlanEntity(owner,newId(),d.outfitId,date)).copy(outfitId=d.outfitId,wearDate=date,note=d.note,reminderEnabled=d.reminder!=null,reminderAt=d.reminder?.toString())
+        if(next!=old) { dao.upsertPlan(next); mark("plan",next.id) }
+        next
+    }
+    private suspend fun archivePlan(plan:CalendarPlanEntity) {
+        dao.upsertPlan(plan.copy(deletedAt=Instant.now().toString(),reminderEnabled=false,reminderAt=null))
+        mark("plan",plan.id)
+    }
+    suspend fun deletePlan(expected:CalendarPlanEntity):Unit=database.withTransaction { archivePlan(checkedPlan(expected)) }
     override fun close() = database.close()
 
     companion object {

@@ -9,8 +9,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import java.util.UUID
 
 @Database(
-    entities = [ClothingCategoryEntity::class, ClothingItemEntity::class, PendingMutation::class, CollectionEntity::class, CollectionItemEntity::class, OutfitEntity::class, OutfitItemEntity::class],
-    version = 4,
+    entities = [ClothingCategoryEntity::class, ClothingItemEntity::class, PendingMutation::class, CollectionEntity::class, CollectionItemEntity::class, OutfitEntity::class, OutfitItemEntity::class, CalendarPlanEntity::class],
+    version = 5,
     exportSchema = true
 )
 internal abstract class WardrobeDatabase : RoomDatabase() {
@@ -45,6 +45,14 @@ internal abstract class WardrobeDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `calendar_plans` (`userId` TEXT NOT NULL, `id` TEXT NOT NULL, `outfitId` TEXT NOT NULL, `wearDate` TEXT NOT NULL, `note` TEXT, `reminderEnabled` INTEGER NOT NULL, `reminderAt` TEXT, `serverRevision` INTEGER, `serverCreatedAt` TEXT, `serverUpdatedAt` TEXT, `deletedAt` TEXT, PRIMARY KEY(`userId`, `id`), FOREIGN KEY(`userId`, `outfitId`) REFERENCES `outfits`(`userId`, `id`) ON UPDATE NO ACTION ON DELETE NO ACTION)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_calendar_plans_userId_outfitId` ON `calendar_plans` (`userId`, `outfitId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_calendar_plans_userId_wearDate` ON `calendar_plans` (`userId`, `wearDate`)")
+            }
+        }
+
         // Caller must supply the authenticated account ID, and own/close the instance.
         // No destructive migration fallback: preserve users' data when upgrading.
         internal fun databaseName(ownerId: String): String {
@@ -58,6 +66,6 @@ internal abstract class WardrobeDatabase : RoomDatabase() {
                 context.applicationContext,
                 WardrobeDatabase::class.java,
                 databaseName(ownerId)
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).enableMultiInstanceInvalidation().build()
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).enableMultiInstanceInvalidation().build()
     }
 }

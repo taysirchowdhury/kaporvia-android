@@ -114,4 +114,16 @@ internal interface WardrobeDao {
 
     @Query("SELECT COUNT(*) FROM wardrobe_outbox WHERE userId = :owner")
     fun observePendingCount(owner: String): Flow<Int>
+    @Query("SELECT * FROM calendar_plans WHERE userId=:owner AND deletedAt IS NULL ORDER BY wearDate,id")
+    fun observePlans(owner:String): Flow<List<CalendarPlanEntity>>
+    @Query("SELECT * FROM calendar_plans WHERE userId=:owner")
+    suspend fun allPlans(owner:String): List<CalendarPlanEntity>
+    @Query("SELECT * FROM calendar_plans WHERE userId=:owner AND id=:id LIMIT 1")
+    suspend fun findPlan(owner:String,id:String):CalendarPlanEntity?
+    @Query("SELECT * FROM calendar_plans WHERE userId=:owner AND wearDate=:date AND deletedAt IS NULL LIMIT 1")
+    suspend fun planForDay(owner:String,date:String):CalendarPlanEntity?
+    @Query("SELECT * FROM calendar_plans WHERE userId=:owner AND outfitId=:id AND deletedAt IS NULL")
+    suspend fun plansOfOutfit(owner:String,id:String):List<CalendarPlanEntity>
+    @Upsert
+    suspend fun upsertPlan(plan:CalendarPlanEntity)
 }

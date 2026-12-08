@@ -13,7 +13,6 @@ import kotlinx.coroutines.flow.collect
 import com.kaporvia.android.data.sync.WardrobeWork
 import java.io.IOException
 
-internal enum class Screen { LOADING, WELCOME, LOGIN, REGISTER, HOME, COLLECTIONS, STUDIO, ACCOUNT, PROFILE, RESTORE }
 internal data class UiState(val screen: Screen = Screen.LOADING, val busy: Boolean = false,
                             val account: Account? = null, val message: Int? = null,
                             val isError: Boolean = true)
@@ -73,16 +72,9 @@ internal class AuthViewModel(app: Application) : AndroidViewModel(app) {
     fun navigate(screen: Screen) {
         val current = mutable.value
         if (current.busy) return
-        val allowed = when (current.screen) {
-            Screen.WELCOME -> screen == Screen.LOGIN || screen == Screen.REGISTER
-            Screen.LOGIN, Screen.REGISTER -> screen in setOf(Screen.LOGIN, Screen.REGISTER, Screen.WELCOME)
-            Screen.HOME -> screen in setOf(Screen.ACCOUNT, Screen.COLLECTIONS, Screen.STUDIO)
-            Screen.COLLECTIONS, Screen.STUDIO -> screen == Screen.HOME || screen == Screen.ACCOUNT
-            Screen.ACCOUNT -> screen == Screen.HOME || (screen == Screen.PROFILE && current.account?.offline == false)
-            Screen.PROFILE -> screen == Screen.ACCOUNT
-            else -> false
+        if (NavigationRules.canNavigate(current.screen, screen, current.account != null, current.account?.offline == true)) {
+            mutable.value = current.copy(screen = screen, message = null)
         }
-        if (allowed) mutable.value = current.copy(screen = screen, message = null)
     }
     private fun error(id: Int) { mutable.value = mutable.value.copy(message = id, isError = true) }
     private fun home(account: Account, message: Int? = null, screen: Screen = Screen.HOME) {

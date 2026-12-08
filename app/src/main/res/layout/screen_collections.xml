@@ -1,10 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto" android:id="@id/page_content" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:paddingHorizontal="20dp" android:paddingTop="8dp">
-    <com.google.android.material.button.MaterialButton android:id="@+id/collection_back" style="@style/Widget.Kaporvia.Link" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/collection_back"/>
-    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/collection_kicker" android:textAppearance="@style/Kaporvia.Kicker"/>
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/wardrobe_kicker" android:textAppearance="@style/Kaporvia.Kicker"/>
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
-        <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="@string/collection_title" android:textAppearance="@style/Kaporvia.Display" android:textStyle="italic"/>
-        <com.google.android.material.button.MaterialButton android:id="@id/sync_now" style="@style/Widget.Kaporvia.Link" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/wardrobe_sync_now" app:icon="@drawable/ic_sync" app:iconTint="@color/accent"/>
+        <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="@string/wardrobe_title" android:textAppearance="@style/Kaporvia.Display" android:textStyle="italic"/>
+        <ImageButton android:id="@id/sync_now" android:layout_width="48dp" android:layout_height="48dp" android:background="?attr/selectableItemBackgroundBorderless" android:src="@drawable/ic_sync" app:tint="@color/accent" android:padding="12dp" android:contentDescription="@string/wardrobe_sync_now"/>
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginBottom="4dp">
+        <com.google.android.material.button.MaterialButton android:id="@+id/wardrobe_tab_all" style="@style/Widget.Kaporvia.Secondary" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:minHeight="48dp" android:layout_marginEnd="4dp" android:text="@string/nav_all_clothing" android:textSize="13sp" android:paddingHorizontal="8dp"/>
+        <com.google.android.material.button.MaterialButton android:id="@+id/open_collections" style="@style/Widget.Kaporvia.Primary" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:minHeight="48dp" android:layout_marginStart="4dp" android:text="@string/collection_title" android:textSize="13sp" android:paddingHorizontal="8dp"/>
     </LinearLayout>
     <TextView android:id="@+id/collection_count" android:layout_width="match_parent" android:layout_height="wrap_content" android:textAppearance="@style/Kaporvia.Body"/>
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">

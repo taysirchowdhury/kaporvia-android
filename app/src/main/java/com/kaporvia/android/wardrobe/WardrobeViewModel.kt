@@ -28,7 +28,8 @@ internal data class WardrobeState(
     val memberships: List<CollectionItemEntity> = emptyList(),
     val outfits: List<OutfitEntity> = emptyList(),
     val outfitItems: List<OutfitItemEntity> = emptyList(),
-    val studio: StudioState = StudioState()
+    val studio: StudioState = StudioState(),
+    val plans: List<CalendarPlanEntity> = emptyList()
 )
 
 internal class WardrobeViewModel(app: Application) : AndroidViewModel(app) {
@@ -63,7 +64,7 @@ internal class WardrobeViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     combine(collectionData, repository.outfits, repository.outfitItems) { data, outfits, links ->
                         data.copy(outfits = outfits, outfitItems = links)
-                    }.collect { next ->
+                    }.combine(repository.plans) { data,plans -> data.copy(plans=plans) }.collect { next ->
                         mutable.update { old -> if (old.owner == owner) next.copy(busy = old.busy, error = old.error, filter = old.filter, studio = old.studio) else old }
                     }
                 } finally { repository.close() }
@@ -98,6 +99,9 @@ internal class WardrobeViewModel(app: Application) : AndroidViewModel(app) {
             WardrobeIssue.INVALID_OUTFIT -> R.string.studio_invalid
             WardrobeIssue.OUTFIT_MISSING -> R.string.studio_missing
             WardrobeIssue.STALE_OUTFIT -> R.string.studio_stale
+            WardrobeIssue.PLAN_MISSING -> R.string.planner_missing
+            WardrobeIssue.STALE_PLAN -> R.string.planner_stale
+            WardrobeIssue.PLAN_DATE_USED -> R.string.planner_date_used
             else -> R.string.wardrobe_invalid_field
         }
         else -> R.string.generic_error
@@ -112,6 +116,8 @@ internal class WardrobeViewModel(app: Application) : AndroidViewModel(app) {
                 if (!auth.localAccess(owner)) failure = R.string.wardrobe_access_required
                 else withContext(Dispatchers.IO) {
                     WardrobeRepository.open(getApplication(), owner).use { operation(it) }
+                    // Schedule even when disconnected; cloud refresh also reconciles this state.
+                    runCatching { com.kaporvia.android.planner.ReminderWork.enqueueReconcile(getApplication(),owner) }
                     // Do not cancel the job that might be uploading this record already.
                     // A successful local write is not a failure if scheduling is temporarily unavailable.
                     runCatching { WardrobeWork.enqueue(getApplication(), owner) }
@@ -170,5 +176,7 @@ internal class WardrobeViewModel(app: Application) : AndroidViewModel(app) {
             result(failure)
         }
     }
+    fun savePlan(owner:String,expected:CalendarPlanEntity?,draft:PlanDraft,result:(Int?)->Unit)=mutate(owner,{ it.savePlan(expected,draft) },result)
+    fun deletePlan(owner:String,expected:CalendarPlanEntity,result:(Int?)->Unit)=mutate(owner,{ it.deletePlan(expected) },result)
     fun delete(owner: String, item: ClothingItemEntity, result: (Int?) -> Unit) = mutate(owner, { repo -> repo.deleteItem(item.id, item) }, result)
 }

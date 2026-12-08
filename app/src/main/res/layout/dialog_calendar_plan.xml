@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:fillViewport="true">
+ <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="20dp">
+  <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/planner_outfit" android:textAppearance="@style/Kaporvia.Body"/>
+  <Spinner android:id="@+id/plan_outfit" android:layout_width="match_parent" android:layout_height="48dp" android:contentDescription="@string/planner_outfit"/>
+  <com.google.android.material.button.MaterialButton android:id="@+id/plan_date" style="@style/Widget.Kaporvia.Secondary" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/planner_date"/>
+  <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Kaporvia.Field" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/planner_note">
+   <com.google.android.material.textfield.TextInputEditText android:id="@+id/plan_note" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="textMultiLine|textCapSentences" android:minLines="2" android:maxLines="4"/>
+  </com.google.android.material.textfield.TextInputLayout>
+  <com.google.android.material.switchmaterial.SwitchMaterial android:id="@+id/plan_remind" android:layout_width="match_parent" android:layout_height="48dp" android:text="@string/planner_remind"/>
+  <com.google.android.material.button.MaterialButton android:id="@+id/plan_reminder_time" style="@style/Widget.Kaporvia.Secondary" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/planner_reminder_time"/>
+  <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:textAppearance="@style/Kaporvia.Body" android:text="@string/planner_reminder_hint"/>
+  <TextView android:id="@+id/plan_form_error" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/error" android:visibility="gone"/>
+ </LinearLayout>
+</ScrollView>

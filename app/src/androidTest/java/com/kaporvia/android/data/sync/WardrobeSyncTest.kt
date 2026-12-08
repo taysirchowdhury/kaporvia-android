@@ -364,4 +364,34 @@ class WardrobeSyncTest {
             assertEquals(1,dao.activeOutfitItems(owner,outfit.id).size)
         } finally { repo.close(); second.close() }
     }
+    @Test fun calendarRoundTripReminderClearTombstoneAndConflict()=runBlocking {
+        val owner=id(); val remote=Remote(owner); val database=db(); val second=db()
+        val repo=WardrobeRepository(database,owner); val dao=database.wardrobeDao()
+        try {
+            val c=repo.createCategory("Top","top"); val item=repo.createItem(ClothingDraft(c.id,"Shirt"))
+            val outfit=repo.saveOutfit(null,OutfitRules.add(OutfitDraft("Look"),item.id))
+            val day=java.time.LocalDate.now().plusDays(3)
+            val at=java.time.Instant.now().plusSeconds(3600).truncatedTo(java.time.temporal.ChronoUnit.SECONDS)
+            val plan=repo.savePlan(null,PlanDraft(outfit.id,day,"Work",at))
+            val sync=WardrobeSync(remote,database,owner)
+            assertTrue(sync.run()); assertEquals(0,repo.pendingCount.first())
+            val row=remote.tables.getValue("calendar_plans").getValue(plan.id)
+            assertEquals(day.toString(),row.getString("wear_date")); assertTrue(row.getBoolean("reminder_enabled")); assertEquals(at.toString(),row.getString("reminder_at"))
+            assertTrue(WardrobeSync(remote,second,owner).run()); assertEquals(at.toString(),second.wardrobeDao().findPlan(owner,plan.id)?.reminderAt)
+            val old=dao.findPlan(owner,plan.id)!!
+            repo.savePlan(old,PlanDraft(outfit.id,day,"Edited")); assertTrue(sync.run())
+            val clear=remote.tables.getValue("calendar_plans").getValue(plan.id)
+            assertFalse(clear.getBoolean("reminder_enabled")); assertTrue(clear.isNull("reminder_at"))
+            val current=dao.findPlan(owner,plan.id)!!
+            repo.savePlan(current,PlanDraft(outfit.id,day,"Local"))
+            clear.put("revision",current.serverRevision!!+1).put("note","Remote")
+            assertFalse(sync.run()); assertEquals("Local",dao.findPlan(owner,plan.id)?.note); assertNotNull(dao.pendingRecord(owner,"plan",plan.id))
+            // Simulate restoring the matching server revision to verify tombstone upload separately.
+            clear.put("revision",current.serverRevision).put("note",current.note)
+            repo.deletePlan(dao.findPlan(owner,plan.id)!!); assertTrue(sync.run())
+            assertFalse(remote.tables.getValue("calendar_plans").getValue(plan.id).isNull("deleted_at"))
+            assertTrue(WardrobeSync(remote,second,owner).run()); assertTrue(second.wardrobeDao().observePlans(owner).first().isEmpty())
+            assertEquals(1,repo.outfits.first().size)
+        } finally { repo.close(); second.close() }
+    }
 }

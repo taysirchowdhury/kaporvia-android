@@ -54,6 +54,17 @@ internal object WardrobeWire {
     }
     fun body(c: CollectionEntity) = JSONObject().put("title", c.title).nullable("season_label", c.seasonLabel).nullable("deleted_at", instant(c.deletedAt))
     fun body(m: CollectionItemEntity) = JSONObject().put("collection_id", m.collectionId).put("clothing_item_id", m.clothingItemId).nullable("deleted_at", instant(m.deletedAt))
+    fun plan(row:JSONObject,owner:String):CalendarPlanEntity {
+        require(row.getString("user_id")==owner)
+        val date=java.time.LocalDate.parse(row.getString("wear_date")).toString()
+        val enabled=row.getBoolean("reminder_enabled")
+        val at=instant(row.field("reminder_at"))
+        require(!enabled || at!=null)
+        return CalendarPlanEntity(owner,WardrobeRules.id(row.getString("id")),WardrobeRules.id(row.getString("outfit_id")),date,row.field("note"),enabled,at,
+            row.getInt("revision").also { require(it>0) },row.getString("created_at"),row.getString("updated_at"),instant(row.field("deleted_at")))
+    }
+    fun body(p:CalendarPlanEntity)=JSONObject().put("outfit_id",p.outfitId).put("wear_date",p.wearDate).nullable("note",p.note)
+        .put("reminder_enabled",p.reminderEnabled).nullable("reminder_at",instant(p.reminderAt)).nullable("deleted_at",instant(p.deletedAt))
     private fun JSONObject.number(key: String): Double? = if (isNull(key)) null else getDouble(key)
     private fun JSONObject.integer(key: String): Int? = if (isNull(key)) null else getInt(key)
     private fun JSONObject.num(key: String, value: Number?) = put(key,value ?: JSONObject.NULL)
@@ -101,6 +112,7 @@ internal class WardrobeSync(private val remote: WardrobeRemote, private val db: 
     private val membershipTable = "collection_items"
     private val outfitTable = "outfits"
     private val outfitItemTable = "outfit_items"
+    private val planTable = "calendar_plans"
     private fun filter(id: String) = "user_id=eq.$owner&id=eq.$id"
     private suspend fun read(table: String, id: String): JSONObject? {
         val rows = remote.request(owner, "GET", table, "select=*&${filter(id)}")
@@ -219,6 +231,20 @@ internal class WardrobeSync(private val remote: WardrobeRemote, private val db: 
             else dao.upsertOutfitItem(current.copy(serverRevision = server.serverRevision, serverCreatedAt = server.serverCreatedAt, serverUpdatedAt = server.serverUpdatedAt))
         }
     }
+    private suspend fun pushPlan(mark:PendingMutation) {
+        val local=db.withTransaction {
+            if(dao.pendingRecord(owner,mark.recordKind,mark.recordId)!=mark) null
+            else dao.findPlan(owner,mark.recordId) ?: error("Missing pending plan")
+        } ?: return
+        val server=WardrobeWire.plan(write(planTable,local.id,local.serverRevision,WardrobeWire.body(local)) {
+            WardrobeWire.body(WardrobeWire.plan(it,owner))
+        },owner)
+        db.withTransaction {
+            val current=dao.findPlan(owner,local.id) ?: error("Missing plan")
+            if(dao.acknowledge(owner,mark.recordKind,mark.recordId,mark.generation)==1) dao.upsertPlan(server)
+            else dao.upsertPlan(current.copy(serverRevision=server.serverRevision,serverCreatedAt=server.serverCreatedAt,serverUpdatedAt=server.serverUpdatedAt))
+        }
+    }
     private suspend fun pull(table: String) {
         var after: String? = null
         while (true) {
@@ -238,6 +264,7 @@ internal class WardrobeSync(private val remote: WardrobeRemote, private val db: 
                         membershipTable -> "collection_item"
                         outfitTable -> "outfit"
                         outfitItemTable -> "outfit_item"
+                        planTable -> "plan"
                         else -> error("Unknown table")
                     }
                     if (dao.pendingRecord(owner, kind, id) != null) continue
@@ -254,6 +281,9 @@ internal class WardrobeSync(private val remote: WardrobeRemote, private val db: 
                     } else if (kind == "outfit") {
                         val server = WardrobeWire.outfit(row,owner)
                         if ((dao.findOutfit(owner,id)?.serverRevision ?: 0) <= requireNotNull(server.serverRevision)) dao.upsertOutfit(server)
+                    } else if (kind == "plan") {
+                        val server=WardrobeWire.plan(row,owner)
+                        if((dao.findPlan(owner,id)?.serverRevision ?: 0)<=requireNotNull(server.serverRevision)) dao.upsertPlan(server)
                     } else if (kind == "outfit_item") {
                         val server = WardrobeWire.outfitItem(row,owner)
                         if ((dao.findOutfitItem(owner,id)?.serverRevision ?: 0) <= requireNotNull(server.serverRevision)) dao.upsertOutfitItem(server)
@@ -277,6 +307,7 @@ internal class WardrobeSync(private val remote: WardrobeRemote, private val db: 
         pull(membershipTable)
         pull(outfitTable)
         pull(outfitItemTable)
+        pull(planTable)
         val pending = dao.pending(owner)
         // Categories must exist before dependent items, including an unsynced deleted category.
         // Category tombstones are permitted by the server and its FK remains intact.
@@ -291,7 +322,8 @@ internal class WardrobeSync(private val remote: WardrobeRemote, private val db: 
                 "collection_item" -> if (dao.findMembership(owner, mark.recordId)?.deletedAt != null) 4 else 5
                 "outfit" -> 6
                 "outfit_item" -> if (dao.findOutfitItem(owner,mark.recordId)?.deletedAt != null) 7 else 8
-                else -> 9
+                "plan" -> dao.findPlan(owner,mark.recordId).let { if(it?.deletedAt!=null) 9 else if(it?.serverRevision!=null) 10 else 11 }
+                else -> 12
             }
             mark to order
         }.sortedBy { it.second }.map { it.first }
@@ -305,6 +337,7 @@ internal class WardrobeSync(private val remote: WardrobeRemote, private val db: 
                     "collection_item" -> pushMembership(mark)
                     "outfit" -> pushOutfit(mark)
                     "outfit_item" -> pushOutfitItem(mark)
+                    "plan" -> pushPlan(mark)
                     else -> error("Unknown mutation")
                 }
             } catch (_: SyncConflict) { conflict = true }
