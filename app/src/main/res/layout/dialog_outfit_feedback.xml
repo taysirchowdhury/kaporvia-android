@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:fillViewport="true">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="20dp">
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/feedback_prompt" android:textAppearance="@style/Kaporvia.Body"/>
+        <RatingBar android:id="@+id/feedback_rating" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center_horizontal" android:numStars="5" android:stepSize="1" android:rating="0" android:contentDescription="@string/feedback_prompt"/>
+        <TextView android:id="@+id/feedback_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:accessibilityLiveRegion="polite" android:textAppearance="@style/Kaporvia.Body"/>
+        <com.google.android.material.button.MaterialButton android:id="@+id/feedback_clear_rating" style="@style/Widget.MaterialComponents.Button.TextButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:text="@string/feedback_clear_rating"/>
+        <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Kaporvia.Field" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/feedback_notes">
+            <com.google.android.material.textfield.TextInputEditText android:id="@+id/feedback_notes" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="textCapSentences|textMultiLine" android:minLines="3" android:maxLines="6" android:gravity="top|start"/>
+        </com.google.android.material.textfield.TextInputLayout>
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/feedback_hint" android:textAppearance="@style/Kaporvia.Body"/>
+    </LinearLayout>
+</ScrollView>

@@ -1,0 +1,11 @@
+# Wardrobe repository and durable pending changes
+
+Local-only milestone. The repository exposes reactive owner-scoped reads and transactional category/clothing create, update and soft-delete operations. UUIDs are generated on-device; server revision and timestamps are never invented. Category names are trimmed and checked for local case-insensitive duplicates, and categories with active items cannot be deleted. Server-side uniqueness remains authoritative when synchronization is added.
+
+Room schema 2 adds `wardrobe_outbox`. Each dirty marker points to the latest desired local record (including tombstones), with an opaque generation token that changes on each mutation. The entity and marker are committed atomically; a failed marker write rolls back the entity. Migration 1 to 2 preserves existing tables and queues v1 records with no server revision. No destructive migration fallback is used. Previously acknowledged v1 records are not automatically requeued; v1 did not expose user mutation UI. Export and commit both schema JSON versions.
+
+The queue is not a cloud sync engine. The subsequent worker must serialize writes per account, resolve category/item dependencies, use revision preconditions, handle conflicts, reconcile ambiguous network outcomes and conditionally acknowledge only the generation it sent. Do not blindly delete the latest marker after a network response. Remote pulls must preserve pending local changes. A create followed by a local delete before sync must be reconciled without resurrecting the record. `queuedAt` is diagnostic ordering only, not a server timestamp or conflict resolution rule.
+
+Production UI must obtain the owner from the existing authenticated account, never from user input, close the repository on account transition, and enforce the local access policy at reads/writes. This package deliberately does not expose data through the UI or modify auth, cloud credentials, Supabase or WorkManager. Room is app-private, not independently encrypted. No clothing records are seeded outside tests.
+
+Tests: existing Room tests plus repository CRUD/coalescing, persistence, duplicate/category dependency validation, owner isolation, rollback, revision preservation and actual migration from the committed v1 schema. Run assembleDebug, testDebugUnitTest, lintDebug and connectedDebugAndroidTest on the existing emulator.

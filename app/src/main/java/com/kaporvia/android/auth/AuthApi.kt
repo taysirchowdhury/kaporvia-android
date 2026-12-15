@@ -22,14 +22,28 @@ internal class SessionExpired : IllegalStateException("Session expired")
 
 // Not data classes: their default toString would print tokens.
 internal class Session(val access: String, val refresh: String, val userId: String,
-                       val email: String, val expiresAt: Long) {
+                       val email: String, val expiresAt: Long,
+                       val cachedProfile: CachedProfile? = null) {
+    fun withCache(cache: CachedProfile?) = Session(access, refresh, userId, email, expiresAt, cache)
     fun encode() = JSONObject().put("access", access).put("refresh", refresh)
-        .put("userId", userId).put("email", email).put("expiresAt", expiresAt)
+        .put("userId", userId).put("email", email).put("expiresAt", expiresAt).apply {
+            cachedProfile?.let {
+                put("cachedProfile", JSONObject().put("name", it.profile.name)
+                    .put("revision", it.profile.revision).put("verifiedAt", it.verifiedAt))
+            }
+        }
     companion object {
         fun decode(j: JSONObject): Session {
             val id = UUID.fromString(j.getString("userId")).toString()
+            val cache = j.optJSONObject("cachedProfile")?.let {
+                val revision = it.getInt("revision")
+                val name = it.getString("name")
+                val verifiedAt = it.getLong("verifiedAt")
+                require(revision > 0 && name.length <= AuthRules.MAX_NAME_LENGTH && verifiedAt > 0)
+                CachedProfile(Profile(name, revision), verifiedAt)
+            }
             return Session(j.getString("access"), j.getString("refresh"), id,
-                j.getString("email"), j.getLong("expiresAt")).also {
+                j.getString("email"), j.getLong("expiresAt"), cache).also {
                 require(it.access.isNotBlank() && it.refresh.isNotBlank())
             }
         }
@@ -151,6 +165,37 @@ internal class AuthApi(private val base: String = BuildConfig.SUPABASE_URL,
     private fun parseProfile(row: JSONObject, session: Session): Profile {
         if (row.getString("user_id") != session.userId) throw ProfileMissing()
         return Profile(if (row.isNull("display_name")) "" else row.getString("display_name"), row.getInt("revision"))
+    }
+    // Only explicitly supported wardrobe tables may be accessed through this boundary.
+    fun wardrobe(session: Session, method: String, table: String, query: String, body: JSONObject?): JSONArray {
+        require(table in setOf("clothing_categories", "clothing_items", "seasonal_collections", "collection_items", "outfits", "outfit_items", "calendar_plans", "packing_lists", "packing_items"))
+        require(method in setOf("GET", "POST", "PATCH"))
+        return JSONArray(request(method, "/rest/v1/$table?$query", session.access, body,
+            if (method == "GET") null else "return=representation"))
+    }
+    // Only immutable private objects; no public URLs or upsert permission.
+    fun photo(session: Session, path: String, bytes: ByteArray? = null): ByteArray {
+        if (!configured) throw ConfigurationFailure()
+        com.kaporvia.android.data.photo.PhotoPolicy.validateOwner(session.userId,path)
+        val route = if (bytes == null) "/storage/v1/object/authenticated/wardrobe-photos/$path"
+            else "/storage/v1/object/wardrobe-photos/$path"
+        val builder = Request.Builder().url(base + route).header("apikey",key)
+            .header("Authorization","Bearer ${session.access}").header("Cache-Control","no-store")
+        if (bytes != null) {
+            require(path.endsWith(".jpg") && com.kaporvia.android.data.photo.PhotoPolicy.jpeg(bytes))
+            builder.header("x-upsert","false").post(bytes.toRequestBody("image/jpeg".toMediaType()))
+        } else builder.get()
+        return client.newCall(builder.build()).execute().use { response ->
+            if (!response.isSuccessful) {
+                val code = runCatching {
+                    response.body?.byteStream()?.use { org.json.JSONObject(String(com.kaporvia.android.data.photo.bounded(it,16384),Charsets.UTF_8)).optString("error") }
+                }.getOrNull().orEmpty()
+                throw ApiFailure(response.code,code)
+            }
+            if (bytes != null) ByteArray(0) else response.body?.byteStream()?.use {
+                com.kaporvia.android.data.photo.bounded(it,com.kaporvia.android.data.photo.PhotoPolicy.MAX_BYTES)
+            } ?: throw IOException("Missing photo response")
+        }
     }
     fun signOut(session: Session) { request("POST", "/auth/v1/logout?scope=local", session.access) }
 }
